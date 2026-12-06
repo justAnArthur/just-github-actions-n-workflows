@@ -35,8 +35,24 @@ export async function loadReleaseContext(dir: string): Promise<ReleaseContext> {
   const rootDir = await gitRoot(realDir)
   const manifests = await findManifests<LocatedManifest>(realDir)
   const settings = await loadSettings(dir)
-  const units = buildUnits(manifests, settings.release?.groups, rootDir)
+  let units: ReleaseUnit[]
+  try {
+    units = buildUnits(manifests, settings.release?.groups, rootDir)
+  } catch (err) {
+    throw new Error(`${(err as Error).message}${await uncheckedSubmoduleHint(rootDir, settings.release?.groups)}`)
+  }
   return { rootDir, manifests, units, settings }
+}
+
+// a group entry that is a git submodule nobody checked out has no manifest to find
+async function uncheckedSubmoduleHint(rootDir: string, groups: Record<string, string[]> = {}): Promise<string> {
+  for (const entry of Object.values(groups).flat()) {
+    const staged = await exec(["git", "ls-files", "-s", "--", entry.replace(/\/+$/, "")], { cwd: rootDir }).catch(() => "")
+    if (staged.startsWith("160000")) {
+      return `. ${entry} is a git submodule: check it out first (bump-version.yml does with the SWIFT_MIRROR_TOKEN or SWIFT_MIRROR_DEPLOY_KEY secret)`
+    }
+  }
+  return ""
 }
 
 // the units of the named manifests (by name, short name or alias) or groups
