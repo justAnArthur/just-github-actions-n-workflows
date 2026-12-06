@@ -910,6 +910,14 @@ the module is named by `Package.swift`'s `name:` (tag `just-kit-swift@0.1.0`) an
 - `SWIFT_MIRROR_BRANCH` — default `main`.
 - secret `SWIFT_MIRROR_DEPLOY_KEY` (an SSH deploy key with write access) or `SWIFT_MIRROR_TOKEN`.
 
+**submodule mode.** the Swift folder can instead be a git submodule of the mirror itself (`git submodule add -b main https://github.com/justAnArthur/just-kit-swift.git swift`), listed in a release group like any folder. then:
+
+- `bump-version.yml` checks the submodule out with `SWIFT_MIRROR_TOKEN` or `SWIFT_MIRROR_DEPLOY_KEY` (the `checkout-submodules` action), writes `swift/VERSION`, commits it **in the submodule** with the bump's message, tags that commit with the plain version (`0.2.0`) and pushes the submodule's branch (`branch` in `.gitmodules`, default `main`) and tag atomically. only then does the parent push its one bump commit — which moves the `swift` gitlink next to the other members — and every `<name>@<version>` tag, again atomically.
+- if the parent's push fails after the mirror push, the run fails with `::error::` lines naming the branch commit and tag left on the mirror. nothing is deleted there. a rerun that releases the same version reuses that tag; one that releases another version leaves it unreferenced, for a person to remove if it must go.
+- the mirror's branch may be ahead of the pinned commit only by such version commits; any other change there stops the release before anything is pushed (move the gitlink in the parent first).
+- `publish-swift-mirror-on-tag.yml` splits nothing: it checks that the mirror has the plain tag at exactly the commit the release pins, and that the mirror's visibility matches, and fails otherwise.
+- other submodules are still never searched for manifests, and a group member in a submodule that wasn't checked out fails the bump with a message saying so.
+
 ### gradle.properties
 
 a `gradle.properties` with a `version=` line is a module. its name is `justactions.name`, else `rootProject.name` from `settings.gradle(.kts)` beside it, else the folder's name. `justactions.gitCommitScopeRelatedNames` and `justactions.deployTargets` (comma-separated) work like the npm properties. Maven Central publishing (`publish-maven-central-on-tag.yml`) is a stub for now.
@@ -1009,7 +1017,7 @@ release:
     app: [app, app/src-tauri]       # fixes app 0.7.0 vs src-tauri 0.1.0
 ```
 
-members are folders from the repo root, manifest paths or manifest names. a commit scoped to any member bumps the whole group, and every member is written with the same new version, which starts from the highest member version (drifted members come back in step). each member gets its own tag (`@justanarthur/kit-claude-code@0.2.0`, `just-kit-claude-code@0.2.0`, …) annotated with its own deploy targets, and all tags of the run are pushed with one `git push --atomic`. `bump_manifest_names` takes a group name or any member's name. a manifest can be in one group only.
+members are folders from the repo root, manifest paths or manifest names. a member may be a git submodule (see [Swift VERSION](#swift-version), submodule mode). a commit scoped to any member bumps the whole group, and every member is written with the same new version, which starts from the highest member version (drifted members come back in step). each member gets its own tag (`@justanarthur/kit-claude-code@0.2.0`, `just-kit-claude-code@0.2.0`, …) annotated with its own deploy targets, and all tags of the run are pushed with one `git push --atomic`. `bump_manifest_names` takes a group name or any member's name. a manifest can be in one group only.
 
 **path detection.** with `release.path_detection: groups` (the default), a commit that changes files under a group member's folder bumps the group even when its scope names nothing (`feat: …`, a typo, or no conventional header at all). each file belongs to the deepest manifest folder holding it. the level is the commit's type (`feat` → minor), or patch when its scope names another package. `all` extends this to every package (a root manifest then owns every file outside the others), `off` turns it off. repos without groups behave as before. stable promotion reads the files changed since the unit's last stable tag the same way.
 
@@ -1059,6 +1067,7 @@ each action is a composite GitHub Action in `actions/` with its own `action.yml`
 | action                           | description                                       | key inputs                                                    |
 |----------------------------------|---------------------------------------------------|---------------------------------------------------------------|
 | `actions/bump-version`           | version bump with conventional commits            | `bump_type_and_channel`, `prerelease_channel`, `github_token` |
+| `actions/checkout-submodules`    | check out submodules with their own token or deploy key, for later steps too | `token`, `ssh_key`  |
 | `actions/check-publishable`      | skip publish if package.json is private           | `dir`                                                         |
 | `actions/configure-git-user`     | set git user from push author or actor            | `mode`                                                        |
 | `actions/create-env-file`        | write a `.env` file from key=value pairs          | `variables`, `filename`, `path`                               |
@@ -1191,7 +1200,7 @@ flowchart LR
 | secret                | used by                                                              |
 |-----------------------|----------------------------------------------------------------------|
 | `CARGO_REGISTRY_TOKEN` | `publish-crates-on-tag.yml` (crates.io token with publish-new / publish-update) |
-| `SWIFT_MIRROR_DEPLOY_KEY` or `SWIFT_MIRROR_TOKEN` | `publish-swift-mirror-on-tag.yml` (write access to the mirror) |
+| `SWIFT_MIRROR_DEPLOY_KEY` or `SWIFT_MIRROR_TOKEN` | `publish-swift-mirror-on-tag.yml` (write access to the mirror); `bump-version.yml` when a release group member is a submodule of the mirror |
 | `NPM_TOKEN`           | `publish-npm-on-tag.yml`; optional BuildKit secret in `publish-docker-on-tag.yml` / `preview.yml` via `docker.secrets` |
 | `VERCEL_DEPLOY_HOOK_URL` | `deploy-vercel-on-tag.yml` (single hook mode)                     |
 | `<hook_secret>` per `vercel.targets` entry | `deploy-vercel-on-tag.yml` (fan-out mode)       |
