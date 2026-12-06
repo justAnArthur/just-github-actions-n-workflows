@@ -4,6 +4,7 @@ import * as path from "node:path"
 
 import type { Manifest } from "./registry"
 import { getAdapters } from "./registry"
+import { findSettingsFile } from "../settings"
 
 // never searched, whatever exclude set a caller passes: dependencies and other checkouts
 // (git worktrees under .worktrees/, .claude/worktrees/) hold copies of the repo's manifests
@@ -21,12 +22,27 @@ export const DEFAULT_EXCLUDE = new Set([
   ".next"
 ])
 
+// the folders named by release.groups entries, absolute: a group member may live in a
+// git submodule, which discovery otherwise skips like any other checkout
+export async function groupMemberDirs(dir: string): Promise<string[]> {
+  const found = await findSettingsFile(dir)
+  if (!found) return []
+  const entries = Object.values(found.settings.release?.groups ?? {}).flat()
+  return entries.map((e) => path.resolve(found.dir, e.replace(/\/+$/, "")))
+}
+
+// another checkout (a .git file) is entered only when a group entry is it or lies inside it
+function checkoutAllowed(dir: string, allowed: string[]): boolean {
+  return allowed.some((a) => a === dir || a.startsWith(dir + path.sep))
+}
+
 export async function findManifests<R = Manifest & { path: string }>(
   dir: string,
-  opts: { exclude?: Set<string>; results?: R[]; nested?: boolean } = {}
+  opts: { exclude?: Set<string>; results?: R[]; nested?: boolean; allowCheckouts?: string[] } = {}
 ): Promise<R[]> {
   const exclude = opts.exclude || DEFAULT_EXCLUDE
   const results = opts.results || []
+  const allowCheckouts = opts.allowCheckouts ?? (opts.nested ? [] : await groupMemberDirs(dir))
   const targetFilenames = new Set(
     getAdapters().map((a) => a.fileName).filter(Boolean)
   )
@@ -38,8 +54,11 @@ export async function findManifests<R = Manifest & { path: string }>(
     return results
   }
 
-  // a .git file marks another checkout (a linked worktree or a submodule): not ours
-  if (opts.nested && entries.some((e) => e.name === ".git" && e.isFile())) return results
+  // a .git file marks another checkout (a linked worktree or a submodule): not ours,
+  // unless it is (or holds) a release group member, such as a Swift package submodule
+  if (opts.nested && entries.some((e) => e.name === ".git" && e.isFile()) && !checkoutAllowed(path.resolve(dir), allowCheckouts)) {
+    return results
+  }
 
   for (const entry of entries) {
     const full = path.join(dir, entry.name)
@@ -49,7 +68,7 @@ export async function findManifests<R = Manifest & { path: string }>(
       // null means the file is not a versioned module on its own
       if (manifest) results.push({ ...manifest, path: full } as R)
     } else if (entry.isDirectory() && !exclude.has(entry.name) && !ALWAYS_EXCLUDE.has(entry.name)) {
-      await findManifests(full, { exclude, results, nested: true })
+      await findManifests(full, { exclude, results, nested: true, allowCheckouts })
     }
   }
 

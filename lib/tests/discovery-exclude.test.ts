@@ -33,3 +33,19 @@ describe("findManifests skips other checkouts and dependencies", () => {
     expect(names).toEqual(["app"])
   })
 })
+
+describe("findManifests enters a checkout that is a release group member", () => {
+  test("a submodule named in release.groups is searched, other checkouts are not", async () => {
+    await writeFile(join(root, ".justactions.yml"), "release:\n  groups:\n    kit: [swift, app]\n")
+    await pkg("app", "app")
+    await mkdir(join(root, "swift"), { recursive: true })
+    await writeFile(join(root, "swift/.git"), "gitdir: ../.git/modules/swift\n")
+    await writeFile(join(root, "swift/Package.swift"), 'let package = Package(name: "kit-swift")\n')
+    await writeFile(join(root, "swift/VERSION"), "0.1.0\n")
+    await pkg("vendor/other", "other")
+    await writeFile(join(root, "vendor/other/.git"), "gitdir: ../../.git/modules/other\n")
+
+    const names = (await findManifests(root)).map((m) => m.name).sort()
+    expect(names).toEqual(["app", "kit-swift"])
+  })
+})

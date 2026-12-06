@@ -101,6 +101,7 @@ Members are manifest folders (from the repo root) or manifest names, in any mix 
 - With `path_detection: groups` (the default), a commit that changes files under a member's folder bumps the group even without a matching scope. The deepest manifest folder owns a file. The level comes from the commit type (`feat` → minor), or patch when the commit's scope names another package. `all` does this for every package; `off` never.
 - Members that drifted apart are released from the highest version and brought back in step.
 - `bump_manifest_names` accepts the group name or any member's name and bumps the whole group.
+- A member can be a **git submodule** (e.g. `swift/` → the Swift mirror). The bump commits and tags its `VERSION` in the submodule (plain `0.2.0` tag), pushes the mirror, then pushes the parent's bump commit with the moved gitlink. Never update that gitlink or `swift/VERSION` by hand for a release, and never commit to the mirror's branch directly: a mirror branch with other changes than the bump's version commits stops the next release. If a bump run reports that the parent push failed after the mirror push, the listed mirror tag is left as it is for a person to decide.
 
 ### Cascade
 
@@ -143,6 +144,7 @@ A `capability.json` has no target: its tag only marks the capability's version.
 Each of `publish-npm-on-tag.yml`, `publish-docker-on-tag.yml`, `deploy-vercel-on-tag.yml`, `publish-crates-on-tag.yml`, `publish-swift-mirror-on-tag.yml` runs `resolve-tag-meta` first, then guards the main job or steps with `if:`. It skips when the tag annotation doesn't list its target.
 
 - **A crate was not published** → its `Cargo.toml` needs `publish = true`; check the `publish_crates` output. A crate that depends on a workspace crate with `publish = false` fails.
+- **The Swift mirror refused (submodule mode)** → the mirror has no plain tag at the commit the release pins: the bump's mirror push failed, or the tag was moved. The workflow names both commits.
 - **The Swift mirror refused** → the mirror's real visibility differs from `SWIFT_MIRROR_VISIBILITY` (default `private`), or `swift/VERSION` doesn't match the tag, or the mirror has commits the split doesn't (create it empty).
 - **npm published without provenance** → the repo is private; provenance needs a public source repo. The log says so.
 
@@ -191,7 +193,7 @@ Re-dispatch is the right tool when a tag annotation is missing or the workflow e
 |--------|---------|
 | `NPM_TOKEN` | `publish-npm-on-tag.yml`; optional in `publish-docker-on-tag.yml` (BuildKit secret via `.justactions.yml` `docker.secrets`, never a build arg) |
 | `CARGO_REGISTRY_TOKEN` | `publish-crates-on-tag.yml` |
-| `SWIFT_MIRROR_DEPLOY_KEY` or `SWIFT_MIRROR_TOKEN` | `publish-swift-mirror-on-tag.yml`, with the repository variables `SWIFT_MIRROR_REPO` (owner/name), `SWIFT_MIRROR_VISIBILITY` (`private` default, or `public`) and optionally `SWIFT_MIRROR_BRANCH` |
+| `SWIFT_MIRROR_DEPLOY_KEY` or `SWIFT_MIRROR_TOKEN` | `bump-version.yml` when a release group member is a submodule; `publish-swift-mirror-on-tag.yml`, with the repository variables `SWIFT_MIRROR_REPO` (owner/name), `SWIFT_MIRROR_VISIBILITY` (`private` default, or `public`) and optionally `SWIFT_MIRROR_BRANCH` |
 | `VERCEL_DEPLOY_HOOK_URL` | `deploy-vercel-on-tag.yml` |
 | `SSH_PRIVATE_KEY`, `SERVER_USERNAME`, `DOCKER_USERNAME`, `DOCKER_PASSWORD` | `deploy-docker-compose.yml` (and `deploy.yml` for ssh targets) |
 | `DOKPLOY_API_KEY` | `deploy.yml` / `deploy-on-release.yml` for dokploy targets, `preview.yml`, `preview-cleanup.yml` |

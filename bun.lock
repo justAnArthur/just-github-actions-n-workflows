@@ -10,7 +10,7 @@
     },
     "actions/bump-version": {
       "name": "@justanarthur/step-bump-manifest-versions",
-      "version": "1.2.0-canary.0",
+      "version": "1.2.0-canary.1",
       "dependencies": {
         "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*",
       },
@@ -18,6 +18,13 @@
     "actions/check-publishable": {
       "name": "@justanarthur/step-check-publishable",
       "version": "1.0.1",
+      "dependencies": {
+        "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*",
+      },
+    },
+    "actions/checkout-submodules": {
+      "name": "@justanarthur/step-checkout-submodules",
+      "version": "0.1.0-canary.0",
       "dependencies": {
         "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*",
       },
@@ -108,7 +115,7 @@
     },
     "actions/publish-crates": {
       "name": "@justanarthur/step-publish-crates",
-      "version": "0.1.0-canary.0",
+      "version": "0.1.0-canary.1",
       "dependencies": {
         "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*",
       },
@@ -143,7 +150,7 @@
     },
     "actions/resolve-tag-meta": {
       "name": "@justanarthur/step-resolve-tag-meta",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "dependencies": {
         "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*",
       },
@@ -199,7 +206,7 @@
     },
     "lib": {
       "name": "@justanarthur/just-github-actions-n-workflows-lib",
-      "version": "1.8.0-canary.0",
+      "version": "1.8.0-canary.1",
       "dependencies": {
         "fast-xml-parser": "^5.5.9",
       },
@@ -247,6 +254,8 @@
     "@justanarthur/step-check-ci-skip": ["@justanarthur/step-check-ci-skip@workspace:actions/skip-check"],
 
     "@justanarthur/step-check-publishable": ["@justanarthur/step-check-publishable@workspace:actions/check-publishable"],
+
+    "@justanarthur/step-checkout-submodules": ["@justanarthur/step-checkout-submodules@workspace:actions/checkout-submodules"],
 
     "@justanarthur/step-create-dotenv": ["@justanarthur/step-create-dotenv@workspace:actions/create-env-file"],
 

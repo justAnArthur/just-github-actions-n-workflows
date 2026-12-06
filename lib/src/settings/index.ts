@@ -216,6 +216,24 @@ function unquote(s: string): string {
   return s
 }
 
+// the nearest .justactions.yml at or above `dir`, and the folder it is in
+export async function findSettingsFile(dir: string): Promise<{ file: string; dir: string; settings: Settings } | null> {
+  let current = path.resolve(dir)
+  while (true) {
+    const file = path.join(current, SETTINGS_FILENAME)
+    let content: string | undefined
+    try {
+      content = await fs.readFile(file, "utf-8")
+    } catch {
+      // not here, walk up
+    }
+    if (content !== undefined) return { file, dir: current, settings: parseSettingsYaml(content) }
+    const parent = path.dirname(current)
+    if (parent === current) return null
+    current = parent
+  }
+}
+
 export async function loadSettings(dir: string): Promise<Settings> {
   let current = path.resolve(dir)
 

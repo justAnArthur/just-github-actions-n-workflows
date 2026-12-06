@@ -6,6 +6,7 @@ import { log, setOutput } from "@justanarthur/just-github-actions-n-workflows-li
 import { releaseChannelFor } from "@justanarthur/just-github-actions-n-workflows-lib/settings"
 import { GITHUB_ACTIONS_BOT, withCoAuthors, type CoAuthor } from "@justanarthur/just-github-actions-n-workflows-lib/git/co-authors"
 import {
+  StrandedReleaseError,
   applyRelease,
   loadReleaseContext,
   memberVersions,
@@ -120,15 +121,25 @@ const released = memberVersions(plan)
 log.info(`versions to apply: ${released.map(([m, v]) => `${m.name}@${v}`).join(", ") || "(none)"}`)
 for (const u of dependencyUpdates) log.info(`${u.manifest.name}: ${u.dependency} → ${u.range}`)
 
-// one commit, then one atomic push of every member's tag
-const tags = await applyRelease(plan, {
-  dir,
-  dependencyUpdates,
-  message: withCoAuthors(
-    "chore[skip bump]: bumping stable release versions for " + released.map(([m]) => m.name).join(", "),
-    [coAuthor]
-  )
-})
+// members in a submodule are pushed there first; then one atomic push of the bump
+// commit and every member's tag
+let tags: Awaited<ReturnType<typeof applyRelease>> = []
+try {
+  tags = await applyRelease(plan, {
+    dir,
+    rootDir: ctx.rootDir,
+    dependencyUpdates,
+    message: withCoAuthors(
+      "chore[skip bump]: bumping stable release versions for " + released.map(([m]) => m.name).join(", "),
+      [coAuthor]
+    )
+  })
+} catch (err) {
+  if (err instanceof StrandedReleaseError) {
+    for (const line of err.message.split("\n")) log.error(line)
+  }
+  throw err
+}
 if (tags.length > 0) setOutput("tags", JSON.stringify(tags.map((t) => t.name)))
 for (const t of tags) {
   log.info(`tagged ${t.name} (deployTargets: ${t.annotation!.deployTargets.join(", ") || "none"})`)

@@ -35,6 +35,36 @@ export async function tagAndPushAll(tags: TagSpec[], remote: string = "origin"):
   }
 }
 
+// the branch a plain `git push` would update: the upstream's, else the current branch
+async function upstreamBranch(): Promise<string | null> {
+  const upstream = (await $`git rev-parse --abbrev-ref --symbolic-full-name @{u}`.quiet().nothrow()).text().trim()
+  if (upstream && upstream.includes("/")) return upstream.slice(upstream.indexOf("/") + 1)
+  const current = (await $`git symbolic-ref --quiet --short HEAD`.quiet().nothrow()).text().trim()
+  return current || null
+}
+
+// commits `dir`, creates the tags and pushes the branch and every tag in one atomic push:
+// the remote gets the bump commit with all of its tags, or nothing. a failed push deletes
+// the local tags again (the commit stays, for a rerun to reset).
+export async function commitTagAndPushAtomic(dir: string, message: string, tags: TagSpec[], remote: string = "origin"): Promise<void> {
+  await $`git add ${dir}`.quiet()
+  await $`git commit -m ${message}`.quiet()
+  const branch = await upstreamBranch()
+  if (!branch) throw new Error("no branch to push the bump commit to (detached HEAD without an upstream)")
+  const created: string[] = []
+  try {
+    for (const tag of tags) {
+      await createTag(tag)
+      created.push(tag.name)
+    }
+    const refs = [`HEAD:refs/heads/${branch}`, ...tags.map((t) => `refs/tags/${t.name}`)]
+    await $`git push --atomic ${remote} ${refs}`.quiet()
+  } catch (err) {
+    for (const name of created) await $`git tag -d ${name}`.quiet().nothrow()
+    throw err
+  }
+}
+
 export async function tagAndPush(tagName: string, annotation?: TagAnnotation): Promise<void> {
   await tagAndPushAll([{ name: tagName, annotation }])
 }

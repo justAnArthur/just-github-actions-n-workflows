@@ -1,0 +1,36 @@
+name: Checkout Submodules
+description: >
+  Checks out the repository's git submodules with their own credential: a token or an SSH
+  deploy key with access to the submodule repositories (e.g. a private Swift mirror that
+  is a release group member). The credential is passed to later steps of the job through
+  GIT_CONFIG_* environment variables, never written to a config file, so the bump can
+  commit, tag and push in the submodule. Does nothing without .gitmodules or without a
+  credential.
+
+inputs:
+  token:
+    description: "Token that can read and push the submodule repositories (contents: read and write)"
+    required: false
+    default: ""
+  ssh_key:
+    description: "SSH deploy key with write access, used when no token is given"
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Bun
+      uses: oven-sh/setup-bun@v2
+
+    - name: Install dependencies
+      shell: bash
+      run: bun install --frozen-lockfile
+      working-directory: ${{ github.action_path }}/../..
+
+    - name: Run checkout-submodules
+      shell: bash
+      env:
+        SUBMODULE_TOKEN: ${{ inputs.token }}
+        SUBMODULE_SSH_KEY: ${{ inputs.ssh_key }}
+      run: bun run ${{ github.action_path }}/src/index.ts
