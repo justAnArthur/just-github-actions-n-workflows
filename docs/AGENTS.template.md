@@ -6,9 +6,10 @@
 
 This repo's release machinery is wired by workflows from `justAnArthur/just-github-actions-n-workflows`. As an AI agent you need three things to be useful here:
 
-1. **Use Conventional Commits with a scope** — missing scope = silent no-bump.
-2. **The scope maps to a package** via `gitCommitScopeRelatedNames` in that package's manifest (`package.json` `properties`, `pom.xml` `<properties>`, or `Cargo.toml` `metadata.justactions`). Read it BEFORE editing.
+1. **Use Conventional Commits with a scope** — missing scope = silent no-bump, except for members of a release group (`release.groups` in `.justactions.yml`), which are also found by the files a commit changes.
+2. **The scope maps to a package** via `gitCommitScopeRelatedNames` in that package's manifest (`package.json` `properties`, `pom.xml` `<properties>`, `Cargo.toml` `metadata.justactions`, `gradle.properties` `justactions.*`). Read it BEFORE editing.
 3. **Tags carry JSON annotations** that control which publish/deploy workflows fire. Inspect with `git tag -l --format='%(contents)' <tag>` if anything looks skipped.
+4. **Packages in one release group share one version.** Never bump one member by hand; a change to any member releases all of them together.
 
 ## 1. Repo layout after install
 
@@ -41,7 +42,9 @@ Type → version bump:
 
 Breaking is major on `0.x` too: `0.4.3` → `1.0.0`. A breaking commit still needs a scope.
 
-Multiple scopes (comma-separated) bump multiple packages at once. To suppress a bump entirely, include `[skip bump]` anywhere in the commit message.
+Multiple scopes (comma-separated) bump multiple packages at once. To suppress a bump entirely, include `[skip bump]` anywhere in the commit message; that commit counts for nothing, also when it is in the middle of a push with other commits.
+
+A prerelease id is the release channel, whatever its name: `1.3.0-next.2` is published with the npm dist-tag `next` and deploys on the `next` channel, never as `latest`.
 
 ## 3. Scope → package mapping
 
@@ -75,16 +78,42 @@ Then `feat(api): ...` AND `feat(backend): ...` both bump `@myorg/api`. Match log
 
 **Before editing code in this repo:** read every `package.json`, `pom.xml` or `Cargo.toml` under the path you'll touch, plus the root `Cargo.toml` in a Rust workspace. Check its `gitCommitScopeRelatedNames`. Use one of those values as your commit scope.
 
-If you use a scope that isn't in any manifest, your commit is **silently dropped** — no version bump occurs and no error surfaces.
+If you use a scope that isn't in any manifest, your commit is **silently dropped** — no version bump occurs and no error surfaces — unless it changes files of a release-group member (below).
+
+### Release groups and path detection
+
+Packages that must always have one version — one capability in several languages, a Tauri app's `package.json` and `src-tauri/Cargo.toml` — are a group in `.justactions.yml`:
+
+```yaml
+release:
+  groups:
+    claude-code:              # group name
+      - spec/claude-code      # capability.json
+      - ts/claude-code        # package.json
+      - rust/crates/claude-code  # Cargo.toml
+      - swift                 # VERSION next to Package.swift
+  path_detection: groups      # groups (default) | all | off
+```
+
+Members are manifest folders (from the repo root) or manifest names, in any mix of `package.json`, `Cargo.toml`, `pom.xml`, `gradle.properties`, `capability.json` and Swift `VERSION`. What it means for you:
+
+- A commit scoped to **any** member (or to the group's name when that is a manifest's name) bumps **every** member to one version. Each member still gets its own tag `<name>@<version>`.
+- With `path_detection: groups` (the default), a commit that changes files under a member's folder bumps the group even without a matching scope. The deepest manifest folder owns a file. The level comes from the commit type (`feat` → minor), or patch when the commit's scope names another package. `all` does this for every package; `off` never.
+- Members that drifted apart are released from the highest version and brought back in step.
+- `bump_manifest_names` accepts the group name or any member's name and bumps the whole group.
+
+### Cascade
+
+When a package is released, packages in this repo that depend on it (npm dependencies, Cargo dependencies with a `version`) and whose range no longer admits the new version are released too, at patch, with the range rewritten (`^0.1.0` → `^0.2.0`). `workspace:*` / `workspace:^` never cascade; they are pinned at publish.
 
 ## 4. Tags and deploy targets
 
 When the `bump-version.yml` workflow runs (push to `main`, or via `workflow_dispatch`), it:
 
 1. Parses commits since the last tag, finds the highest-bump-type per scope.
-2. Updates `package.json` / `pom.xml` / `Cargo.toml` versions (for Cargo, also the matching local entries in `Cargo.lock`).
+2. Updates `package.json` / `pom.xml` / `Cargo.toml` / `gradle.properties` / `capability.json` / Swift `VERSION` versions (for Cargo, also the matching local entries in `Cargo.lock`), for every member of a released group, and the ranges of cascaded dependents.
 3. Commits and pushes the version bump as a `chore[skip bump]: bumping ...` commit.
-4. Creates **annotated git tags** in the form `<name>@<version>` (e.g. `@myorg/api@0.2.0`, or `my-game@0.2.0` for an unscoped name).
+4. Creates **annotated git tags** in the form `<name>@<version>` (e.g. `@myorg/api@0.2.0`, or `my-game@0.2.0` for an unscoped name) and pushes them all in one `git push --atomic`: the remote gets every tag of the release or none.
 5. The tag's annotation message is **JSON**:
 
    ```json
@@ -101,13 +130,21 @@ When the `bump-version.yml` workflow runs (push to `main`, or via `workflow_disp
 | `private` not `true`                  | `npm`       |
 | `DockerfilePath` (PascalCase) or `dockerfilePath` | `docker` |
 | `vercelProjectId`                     | `vercel`    |
-| `deployTargets` (explicit, comma-separated) | overrides the above |
+| `Cargo.toml` `[package] publish = true` (or `["crates-io"]`) | `crates` |
+| Swift `VERSION` next to a `Package.swift` | `swift-mirror` |
+| `deployTargets` (explicit, comma-separated; `justactions.deployTargets` in `gradle.properties`) | overrides the above |
+
+A `capability.json` has no target: its tag only marks the capability's version.
 
 ## 5. Why a publish or deploy silently skipped
 
 **No run at all for a new tag** → open the `bump-version` run that created it and check the "Dispatch tag-triggered workflows" step. It names every workflow it started and fails if a dispatch was rejected (most often: `actions: write` missing because a reusable-workflow caller didn't grant it). A tag workflow without a `workflow_dispatch` `tag` input is skipped with a warning. To recover, run the tag workflow from the Actions tab with the tag as `tag` input.
 
-Each of `publish-npm-on-tag.yml`, `publish-docker-on-tag.yml`, `deploy-vercel-on-tag.yml` runs `resolve-tag-meta` first, then guards the main job with `if:`. The job skips when the tag annotation doesn't list its target.
+Each of `publish-npm-on-tag.yml`, `publish-docker-on-tag.yml`, `deploy-vercel-on-tag.yml`, `publish-crates-on-tag.yml`, `publish-swift-mirror-on-tag.yml` runs `resolve-tag-meta` first, then guards the main job or steps with `if:`. It skips when the tag annotation doesn't list its target.
+
+- **A crate was not published** → its `Cargo.toml` needs `publish = true`; check the `publish_crates` output. A crate that depends on a workspace crate with `publish = false` fails.
+- **The Swift mirror refused** → the mirror's real visibility differs from `SWIFT_MIRROR_VISIBILITY` (default `private`), or `swift/VERSION` doesn't match the tag, or the mirror has commits the split doesn't (create it empty).
+- **npm published without provenance** → the repo is private; provenance needs a public source repo. The log says so.
 
 To inspect a tag's annotation:
 
@@ -133,7 +170,10 @@ git tag -l --format='%(contents)' '@myorg/api@0.2.0'
 | Workflow                       | Inputs |
 |--------------------------------|--------|
 | `bump-version.yml`             | `bump_type` (e.g. `minor:canary`), `bump_to_calculated_stable`, `bump_manifest_names` (comma-separated), `bump_prerelease_channel` |
-| `publish-npm-on-tag.yml`       | `tag` (e.g. `@scope/pkg@1.2.3`) |
+| `publish-npm-on-tag.yml`       | `tag` (e.g. `@scope/pkg@1.2.3`), `dry_run` |
+| `publish-crates-on-tag.yml`    | `tag`, `dry_run` (`cargo publish --dry-run`) |
+| `publish-swift-mirror-on-tag.yml` | `tag`, `dry_run`, `mirror_repo`, `mirror_visibility` |
+| `publish-maven-central-on-tag.yml` | `tag` — a stub, publishes nothing yet |
 | `publish-docker-on-tag.yml`    | `tag` |
 | `deploy-vercel-on-tag.yml`     | `tag` |
 | `release-on-tag.yml`           | `tag` |
@@ -150,6 +190,8 @@ Re-dispatch is the right tool when a tag annotation is missing or the workflow e
 | Secret | Used by |
 |--------|---------|
 | `NPM_TOKEN` | `publish-npm-on-tag.yml`; optional in `publish-docker-on-tag.yml` (BuildKit secret via `.justactions.yml` `docker.secrets`, never a build arg) |
+| `CARGO_REGISTRY_TOKEN` | `publish-crates-on-tag.yml` |
+| `SWIFT_MIRROR_DEPLOY_KEY` or `SWIFT_MIRROR_TOKEN` | `publish-swift-mirror-on-tag.yml`, with the repository variables `SWIFT_MIRROR_REPO` (owner/name), `SWIFT_MIRROR_VISIBILITY` (`private` default, or `public`) and optionally `SWIFT_MIRROR_BRANCH` |
 | `VERCEL_DEPLOY_HOOK_URL` | `deploy-vercel-on-tag.yml` |
 | `SSH_PRIVATE_KEY`, `SERVER_USERNAME`, `DOCKER_USERNAME`, `DOCKER_PASSWORD` | `deploy-docker-compose.yml` (and `deploy.yml` for ssh targets) |
 | `DOKPLOY_API_KEY` | `deploy.yml` / `deploy-on-release.yml` for dokploy targets, `preview.yml`, `preview-cleanup.yml` |
@@ -194,14 +236,12 @@ The relevant publish step in `publish-npm-on-tag.yml` is:
 
 ```yaml
 - name: Publish to npm
-  if: steps.gate.outputs.skip != 'true'
+  if: steps.gate.outputs.skip != 'true' && steps.provenance.outputs.enabled != 'true'
   working-directory: ${{ steps.pkg.outputs.dir }}
-  run: bun publish -p --access public --tag ${{ needs.resolve-meta.outputs.npm_tag }}
-  env:
-    NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
+  run: bun publish -p --access public --tag "$NPM_TAG"
 ```
 
-`bun publish` reads `publishConfig` and `.npmrc` from the package directory on every invocation. **That is the supported override surface.**
+A public repository publishes with `npm publish --provenance` instead (the workflow has `id-token: write`); both read `publishConfig` and `.npmrc` from the package directory on every invocation. **That is the supported override surface.**
 
 Things you must NOT do, even if they look like the right call:
 
@@ -222,6 +262,9 @@ For repo-specific agent instructions, write a separate `CONTRIBUTING.md` or root
 - Adding a new package without setting `properties.gitCommitScopeRelatedNames` — bumps for it will never fire.
 - Adding a crate to a Rust workspace without adding its scope to `[workspace.metadata.justactions] gitCommitScopeRelatedNames` — commits scoped to it bump nothing.
 - Editing `version` in `Cargo.toml` or `Cargo.lock` by hand — the bump does both; a hand edit desyncs them and breaks `cargo --locked`.
+- Bumping one member of a release group by hand (e.g. only `swift/VERSION`) — the group's members must stay in step; the next release brings them back to the highest version anyway.
+- Adding a package to a group's folder without adding it to `release.groups` — it is released on its own, with its own version.
+- Removing `[skip bump]` from the toolkit's `chore[skip bump]` commits, or adding it to a real change — the former re-releases, the latter loses the change's bump.
 - Pushing a tag like `v1.2.3` instead of `@scope/name@1.2.3` — none of the `**@*` triggers will match.
 - Running `npm version patch` directly — bypasses the conventional-commit-driven bump and produces a tag without the JSON annotation, which downstream workflows then fall back to legacy detection for.
 - Hand-editing `bump-version.yml` to change the bump logic — overwritten by `update`.

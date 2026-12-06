@@ -527,6 +527,8 @@ modules:
 | `deploy.previews.seed.upload.<repo path>` | string | remote path the file is copied to before seeding     |
 | `deploy.previews.cleanup_command`     | string   | run by `preview-cleanup.yml` on `seed.ssh_host`         |
 | `release.branches.<branch>`           | string   | channel a push to that branch releases on: `stable` or a prerelease id (`canary`, `beta`, …); the key may be a glob (`versions/**`). unlisted branches keep the channel of the manifest's current version. see [release branches other than main](#release-branches-other-than-main) |
+| `release.groups.<group>`              | list     | manifests that always share one version: folders from the repo root (`ts/claude-code`) or manifest names; any mix of manifest types. see [release groups, path detection and cascade](#release-groups-path-detection-and-cascade) |
+| `release.path_detection`              | string   | `groups` (default): a change under a group member's folder bumps the group without a matching scope; `all`: every package; `off`: scopes only |
 | `vercel.targets.<name>.hook_secret`   | string   | **required.** name of the repo secret holding this target's deploy hook URL |
 | `vercel.targets.<name>.channels`      | list     | release channels that deploy here: `stable` and/or prerelease ids (`beta`, `rc`, …). default: `[stable]` |
 | `vercel.targets.<name>.packages`      | list     | package names that deploy here. default: any package    |
@@ -551,6 +553,7 @@ one setting is a repository variable instead, because a job's runner is picked b
 | variable              | description                                             |
 |-----------------------|---------------------------------------------------------|
 | `JUSTACTIONS_RUNS_ON` | JSON `runs-on` of every job of every workflow, e.g. `["self-hosted","ryde"]`; default `"ubuntu-latest"`. see [runners, caches and timeouts](#runners-caches-and-timeouts) |
+| `SWIFT_MIRROR_REPO`, `SWIFT_MIRROR_VISIBILITY`, `SWIFT_MIRROR_BRANCH` | `publish-swift-mirror-on-tag.yml`: the mirror (owner/name), what it is meant to be (`private` default, or `public`), its branch (default `main`). see [Swift VERSION](#swift-version) |
 
 ### vercel fan-out
 
@@ -877,6 +880,40 @@ module rules:
 
 a bump also rewrites the matching `Cargo.lock` entries so `--locked` builds keep passing.
 
+a crate is published to crates.io (deploy target `crates`, `publish-crates-on-tag.yml`) only when it says so: `publish = true` or `publish = ["crates-io"]` in `[package]`, or `crates` in `[package.metadata.justactions] deployTargets`. cargo's own default allows publishing, and app crates (`src-tauri`) rarely opt out, so the toolkit doesn't infer it.
+
+### capability.json
+
+the version of one capability of a multi-language kit (`spec/<capability>/capability.json`), shared with its implementations through a [release group](#release-groups-path-detection-and-cascade):
+
+```json
+{ "name": "claude-code", "version": "0.1.0", "languages": ["ts", "rust", "swift"] }
+```
+
+the tag (`claude-code@0.1.0`) marks the capability's release; it has no deploy target. a bump changes only the `version` value and keeps the file's formatting.
+
+### Swift VERSION
+
+SwiftPM has no version field: it reads a package's versions from plain semver tags (`1.2.0`) at a repository root, which a monorepo can't have for its packages. so the version lives in a one-line `VERSION` file next to the `Package.swift`:
+
+```
+swift/Package.swift   # let package = Package(name: "just-kit-swift", …)
+swift/VERSION         # 0.1.0
+```
+
+the module is named by `Package.swift`'s `name:` (tag `just-kit-swift@0.1.0`) and has the deploy target `swift-mirror`. a `VERSION` file without a `Package.swift` beside it is not a module.
+
+`publish-swift-mirror-on-tag.yml` publishes it: `git subtree split` of the folder, pushed to the mirror's branch together with the tag `<VERSION>` in one atomic push. configure it with repository variables:
+
+- `SWIFT_MIRROR_REPO` — e.g. `justAnArthur/just-kit-swift`. create it **empty**; the split history then fast-forwards on every release.
+- `SWIFT_MIRROR_VISIBILITY` — `private` (default) or `public`: what the mirror is meant to be. the source repo may be private, and making its Swift code public is the owner's decision, so the workflow refuses to push when the mirror's real visibility differs.
+- `SWIFT_MIRROR_BRANCH` — default `main`.
+- secret `SWIFT_MIRROR_DEPLOY_KEY` (an SSH deploy key with write access) or `SWIFT_MIRROR_TOKEN`.
+
+### gradle.properties
+
+a `gradle.properties` with a `version=` line is a module. its name is `justactions.name`, else `rootProject.name` from `settings.gradle(.kts)` beside it, else the folder's name. `justactions.gitCommitScopeRelatedNames` and `justactions.deployTargets` (comma-separated) work like the npm properties. Maven Central publishing (`publish-maven-central-on-tag.yml`) is a stub for now.
+
 ### deploy targets
 
 deploy targets are **inferred automatically** from manifest properties and embedded into git tag annotations when versions are bumped. downstream workflows read the annotation and skip jobs that don't apply.
@@ -886,6 +923,9 @@ deploy targets are **inferred automatically** from manifest properties and embed
 | `npm`    | `private` is not `true` (package.json only)       | `publish-npm-on-tag.yml`      |
 | `docker` | `dockerfilePath` is set                           | `publish-docker-on-tag.yml`   |
 | `vercel` | `vercelProjectId` is set                          | `deploy-vercel-on-tag.yml`    |
+| `crates` | `Cargo.toml` `publish = true` / `["crates-io"]`   | `publish-crates-on-tag.yml`   |
+| `swift-mirror` | a Swift `VERSION` next to `Package.swift`   | `publish-swift-mirror-on-tag.yml` |
+| `maven`  | only explicitly (`deployTargets`)                 | `publish-maven-central-on-tag.yml` (stub) |
 
 to **override** auto-detection, set `properties.deployTargets` explicitly:
 
@@ -947,6 +987,34 @@ release:
 
 on a prerelease channel the commits' bump level still counts: from a stable version the core goes up first (`patch` → `x.y.z+1-canary.0`), and a prerelease whose core is too low for a `feat:` / breaking change is raised. a manual `patch:canary` dispatch on `1.7.0` gives `1.7.1-canary.0` the same way. promote with `bump_to_calculated_stable` as before.
 
+promotion keeps a prerelease's core when it already fits the level: `1.0.0-rc.30` + `feat` is `1.0.0`, `1.2.4-canary.2` + `feat` is `1.3.0`. a prerelease whose core was already released (`1.7.1-canary.0` after `1.7.1`) promotes from the last stable tag instead (`1.7.2`). a package with no stable tag yet is promoted from its whole history. after a promotion the next prerelease is the next patch's (`1.7.1` → `1.7.2-canary.0`), so it sorts above the release.
+
+any prerelease id is a channel: `1.3.0-next.2` is published with the npm dist-tag `next`, never `latest`.
+
+### release groups, path detection and cascade
+
+**groups.** manifests that must always have one version — one capability in several languages, or a Tauri app's `package.json` and `src-tauri/Cargo.toml` — are a group:
+
+```yaml
+# .justactions.yml
+release:
+  branches:
+    main: canary
+  groups:
+    claude-code:
+      - spec/claude-code            # capability.json
+      - ts/claude-code              # package.json
+      - rust/crates/claude-code     # Cargo.toml
+      - swift                       # VERSION + Package.swift
+    app: [app, app/src-tauri]       # fixes app 0.7.0 vs src-tauri 0.1.0
+```
+
+members are folders from the repo root, manifest paths or manifest names. a commit scoped to any member bumps the whole group, and every member is written with the same new version, which starts from the highest member version (drifted members come back in step). each member gets its own tag (`@justanarthur/kit-claude-code@0.2.0`, `just-kit-claude-code@0.2.0`, …) annotated with its own deploy targets, and all tags of the run are pushed with one `git push --atomic`. `bump_manifest_names` takes a group name or any member's name. a manifest can be in one group only.
+
+**path detection.** with `release.path_detection: groups` (the default), a commit that changes files under a group member's folder bumps the group even when its scope names nothing (`feat: …`, a typo, or no conventional header at all). each file belongs to the deepest manifest folder holding it. the level is the commit's type (`feat` → minor), or patch when its scope names another package. `all` extends this to every package (a root manifest then owns every file outside the others), `off` turns it off. repos without groups behave as before. stable promotion reads the files changed since the unit's last stable tag the same way.
+
+**cascade.** releasing a package also releases the packages in the repo that depend on it, when their range no longer admits the new version: npm dependencies of any kind and cargo dependencies with a `version` requirement. they get a patch bump and the range is rewritten in its own form (`^0.1.0` → `^0.2.0`, `workspace:~1.2.0` → `workspace:~1.3.0`, cargo `"0.1"` → `"0.2.0"`), repeated for their dependents. `workspace:*` / `workspace:^` follow the workspace (pinned at publish) and never cascade; `file:`, `link:`, git and dist-tag specs are left alone. cargo `{ workspace = true }` dependencies are not followed yet.
+
 runs of pushes that land close together (several merges in a row) don't race: each run bumps from the branch tip rather than its pushed commit, and starts over from the new tip when another bump commit lands before its push (up to 5 times). no `concurrency` group is needed — GitHub would cancel all but one waiting run, and their pushes would release nothing.
 
 after a stable promotion (`bump_to_calculated_stable`), only the ghcr.io images of the promoted prerelease channel (the channel of the version being promoted, else `bump_prerelease_channel`) and of the same major are deleted — promoting `5.2.0-canary.3` to `5.2.0` removes `5.x` canary images and keeps `6.0.0-beta.4`.
@@ -960,7 +1028,7 @@ each module is discovered by scanning the repo for manifest files. the unified `
 | `name`           | module name from the manifest                      |
 | `version`        | current version string                             |
 | `dir`            | resolved directory containing the manifest         |
-| `manifestType`   | which adapter parsed it (`npm`, `maven`, `cargo`, …) |
+| `manifestType`   | which adapter parsed it (`npm`, `maven`, `cargo`, `gradle`, `capability`, `swift`) |
 | `dockerfilePath`  | path to the Dockerfile (if declared in manifest)  |
 | `deployTargets`  | inferred deployment targets (`npm`, `docker`, `vercel`) |
 | `scopeAliases`   | commit scope aliases for version bumping           |
@@ -978,7 +1046,7 @@ so a scope that is one package's own name bumps only that package, even when ano
 to support a new manifest type (e.g. `build.gradle.kts`):
 
 1. create `lib/src/manifests/adapters/<name>.ts`
-2. implement the `ManifestAdapter` interface (`fileName`, `parseManifest`, `setManifestVersion`)
+2. implement the `ManifestAdapter` interface (`fileName`, `parseManifest(content, path)`, `setManifestVersion`; optionally `listDependencies` / `setDependencyRange` for cascade and `updateRelatedFiles` for lock files)
 3. call `registerAdapter()` at module scope
 4. import the adapter in `lib/src/manifests/index.ts`
 
@@ -1003,6 +1071,7 @@ each action is a composite GitHub Action in `actions/` with its own `action.yml`
 | `actions/get-dockerfile-path`    | resolve dockerfile from module metadata           | `tag_name`                                                    |
 | `actions/ghcr-images`            | wait for images on ghcr.io, or delete tags by prefix | `mode`, `images`, `token`, `tag_prefix`                    |
 | `actions/pin-workspace-versions` | rewrite `workspace:` deps to sibling versions     | `dir`                                                         |
+| `actions/publish-crates`         | publish a crate to crates.io after its workspace path dependencies | `dir`, `dry_run`                  |
 | `actions/prepare-docker-meta`    | prepare docker image metadata from a git tag      | `tag_name`, `dockerfile`, `context`                           |
 | `actions/render-docker-build`    | fill a package's `docker` settings into build-args / secrets lines | `config`, `vars`, `secrets`              |
 | `actions/resolve-deploy-config`  | resolve a deploy target, a channel's targets, or a PR preview from `.justactions.yml` | `environment` / `channel` / `preview_pr` |
@@ -1034,13 +1103,16 @@ the `resolve-tag-meta` action is used by all publish/deploy workflows. it parses
 | `tag`                | cleaned tag name                                           |
 | `pkg_name`           | package name from the tag                                  |
 | `version`            | version from the tag                                       |
-| `npm_tag`            | npm dist-tag (`latest`, `canary`, `beta`, …)               |
+| `npm_tag`            | npm dist-tag: `latest`, or the prerelease id (`canary`, `beta`, `next`, …) |
 | `is_prerelease`      | `true` if version has a prerelease identifier              |
 | `prerelease_channel` | channel name (`canary`, `beta`, …) or empty                |
 | `deploy_targets`     | JSON array of deploy targets (e.g. `["npm","docker"]`)     |
 | `publish_npm`        | `true` if tag has `npm` deploy target                      |
 | `publish_docker`     | `true` if tag has `docker` deploy target                   |
 | `publish_vercel`     | `true` if tag has `vercel` deploy target                   |
+| `publish_crates`     | `true` if tag has `crates` deploy target                   |
+| `publish_swift_mirror` | `true` if tag has `swift-mirror` deploy target           |
+| `publish_maven`      | `true` if tag has `maven` deploy target                    |
 | `has_annotation`     | `true` if the tag has a valid annotation                   |
 | `docker_build`       | JSON of the package's `modules.overrides[].docker` settings, empty values when unset |
 
@@ -1051,7 +1123,10 @@ ready-to-copy workflow files in `workflows/`:
 | workflow                         | description                                    | triggers                 |
 |----------------------------------|------------------------------------------------|--------------------------|
 | `bump-version.yml`               | auto-bump module versions on push, then dispatch tag workflows | push, dispatch, call     |
-| `publish-npm-on-tag.yml`         | publish to npm + github release                | tag push, dispatch, call |
+| `publish-npm-on-tag.yml`         | publish to npm (with provenance from a public repo) + github release; `dry_run` | tag push, dispatch, call |
+| `publish-crates-on-tag.yml`      | publish a crate to crates.io, path dependencies first; `dry_run` | tag push, dispatch, call |
+| `publish-swift-mirror-on-tag.yml` | push a Swift folder's split to a mirror repo, tagged with its `VERSION`; `dry_run` | tag push, dispatch, call |
+| `publish-maven-central-on-tag.yml` | stub (TODO): Maven Central                   | dispatch                 |
 | `publish-docker-on-tag.yml`      | build + publish docker image + github release  | tag push, dispatch, call |
 | `deploy-vercel-on-tag.yml`       | deploy to vercel (production or preview)       | tag push, dispatch, call |
 | `release-on-tag.yml`             | create github release with notes               | tag push, dispatch, call |
@@ -1070,12 +1145,14 @@ one push to main, end to end. the npm, docker and vercel workflows read the tag 
 ```mermaid
 flowchart LR
   P[push to main] --> B[bump-version]
-  B -->|by commit scope| T[annotated tag with deploy targets]
+  B -->|by scope, path, group, cascade| T[annotated tags with deploy targets]
   T --> D[dispatch-tag-workflows]
   D --> N[publish-npm-on-tag: npm]
   D --> K[publish-docker-on-tag: ghcr.io]
   D --> R[release-on-tag: GitHub release]
   D --> V[deploy-vercel-on-tag: deploy hook]
+  D --> CR[publish-crates-on-tag: crates.io]
+  D --> SW[publish-swift-mirror-on-tag: mirror repo]
   D --> O[deploy-on-release: waits for the image]
   O -->|stable / canary targets| Y[deploy]
   M[manual dispatch or workflow_call] --> Y
@@ -1113,6 +1190,8 @@ flowchart LR
 
 | secret                | used by                                                              |
 |-----------------------|----------------------------------------------------------------------|
+| `CARGO_REGISTRY_TOKEN` | `publish-crates-on-tag.yml` (crates.io token with publish-new / publish-update) |
+| `SWIFT_MIRROR_DEPLOY_KEY` or `SWIFT_MIRROR_TOKEN` | `publish-swift-mirror-on-tag.yml` (write access to the mirror) |
 | `NPM_TOKEN`           | `publish-npm-on-tag.yml`; optional BuildKit secret in `publish-docker-on-tag.yml` / `preview.yml` via `docker.secrets` |
 | `VERCEL_DEPLOY_HOOK_URL` | `deploy-vercel-on-tag.yml` (single hook mode)                     |
 | `<hook_secret>` per `vercel.targets` entry | `deploy-vercel-on-tag.yml` (fan-out mode)       |
