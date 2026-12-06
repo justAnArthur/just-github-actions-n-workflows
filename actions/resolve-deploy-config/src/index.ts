@@ -132,7 +132,7 @@ async function resolveChannel(settings: Settings) {
   let moduleVersions: Record<string, string> = {}
   if (releaseTag && names.length > 0) {
     const modules = await discoverModules(process.cwd(), { exclude: new Set(["node_modules", "dist", ".git", ".github"]) })
-    const tags = (await exec("git tag -l")).split("\n").map((t) => t.trim()).filter(Boolean)
+    const tags = (await exec(["git", "tag", "-l"])).split("\n").map((t) => t.trim()).filter(Boolean)
     moduleVersions = releaseModuleVersions(modules, tags, releaseTag, channel)
     log.info(`module versions: ${JSON.stringify(moduleVersions)}`)
   }

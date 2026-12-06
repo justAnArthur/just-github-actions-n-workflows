@@ -1,5 +1,6 @@
 import type { CommitItem } from "../git/conventional-commit-parser"
 import type { ParsedVersion } from "./parse-semver"
+import { compareSemver } from "./compare-semver"
 import { formatSemver, parseSemver } from "./parse-semver"
 
 export type { ParsedVersion }
@@ -94,8 +95,7 @@ function bumpPrerelease(
 ) {
   if (semver !== undefined) {
     const raise = !version.prerelease
-      || (semver === SEMVER.MINOR && version.patch !== 0)
-      || (semver === SEMVER.MAJOR && (version.minor !== 0 || version.patch !== 0))
+      || coreTooLow(version, semver)
     if (raise) {
       bumpStable(version, semver)
       version.prerelease = `${channel}.0`
@@ -105,9 +105,18 @@ function bumpPrerelease(
   version.prerelease = incrementPrerelease(version.prerelease, channel)
 }
 
+// a prerelease's core that is already high enough for the level is the release itself:
+// 1.0.0-rc.30 + feat promotes to 1.0.0, and 1.2.4-canary.2 + feat to 1.3.0
+function coreTooLow(version: ParsedVersion, semver: SEMVER | undefined): boolean {
+  return (semver === SEMVER.MINOR && version.patch !== 0)
+    || (semver === SEMVER.MAJOR && (version.minor !== 0 || version.patch !== 0))
+}
+
 function bumpStable(version: ParsedVersion, semver: SEMVER | undefined) {
+  const promoting = version.prerelease !== null
   version.prerelease = null
   version.build = null
+  if (promoting && !coreTooLow(version, semver)) return
 
   switch (semver) {
     case SEMVER.PATCH:
@@ -134,17 +143,29 @@ function bumpStable(version: ParsedVersion, semver: SEMVER | undefined) {
 //         raise the core version so it is above the last release (see bumpPrerelease)
 //   - `undefined` — auto-detect from the current version's prerelease
 //       identifier; falls back to a stable bump when there is none.
+//
+// `lastStable`, the newest stable release, keeps a promotion above it: a prerelease
+// whose core was already released (1.7.1-canary.0 after 1.7.1) promotes from that
+// release instead (1.7.2 for a fix).
 
 export function calculateNextSemver(
   currentVersion: string,
   semver: SEMVER | undefined,
-  channel?: string
+  channel?: string,
+  opts: { lastStable?: string } = {}
 ): string {
   const parsed = parseSemver(currentVersion)
   if (!parsed) throw new Error(`invalid semver version: ${currentVersion}`)
 
   if (channel === "stable") {
+    const last = opts.lastStable ? parseSemver(opts.lastStable) : null
+    const fromPrerelease = parsed.prerelease !== null
     bumpStable(parsed, semver)
+    if (fromPrerelease && last && compareSemver(parsed, last) <= 0) {
+      last.prefixV = parsed.prefixV
+      bumpStable(last, semver ?? SEMVER.PATCH)
+      return formatSemver(last)
+    }
   } else if (channel) {
     bumpPrerelease(parsed, channel, semver)
   } else {

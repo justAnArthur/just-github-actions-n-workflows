@@ -1,34 +1,30 @@
 import { exec } from "../exec"
 import { log } from "../github"
 
-export async function getLastStableTagCommit(
-  scope: string
-): Promise<string> {
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+// newest stable `<scope>@x.y.z` tag and its commit; empty strings when there is none
+export async function getLastStableTag(scope: string, cwd?: string): Promise<{ tag: string; commit: string }> {
   log.debug(`looking for last stable tag for scope: ${scope}`)
 
-  const tagListCmd = `git tag --list '${scope}@*' --sort=-creatordate`
-  const tagListOutput = await exec(tagListCmd)
+  const tagListOutput = await exec(["git", "tag", "--list", `${scope}@*`, "--sort=-creatordate"], { cwd })
+  const stablePattern = new RegExp(`^${escapeRegExp(scope)}@[0-9]+\\.[0-9]+\\.[0-9]+$`)
 
-  const stablePattern = new RegExp(
-    `^${scope.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}@[0-9]+\\.[0-9]+\\.[0-9]+$`
-  )
-
-  const tags = tagListOutput
+  const latestTag = tagListOutput
     .split("\n")
     .map((t) => t.trim())
-    .filter((t) => stablePattern.test(t))
-
-  const latestTag = tags[0]
+    .find((t) => stablePattern.test(t))
 
   if (!latestTag) {
-    log.warn(`no stable tag found for scope: ${scope}`)
-    return ""
+    log.debug(`no stable tag found for scope: ${scope}`)
+    return { tag: "", commit: "" }
   }
 
-  log.debug(`latest stable tag: ${latestTag}`)
+  const commit = (await exec(["git", "rev-list", "-n", "1", `refs/tags/${latestTag}`], { cwd })).trim()
+  log.debug(`latest stable tag: ${latestTag} (${commit})`)
+  return { tag: latestTag, commit }
+}
 
-  const commit = (await exec(`git rev-list -n 1 '${latestTag}'`)).trim()
-  log.debug(`commit for ${latestTag}: ${commit}`)
-
-  return commit
+export async function getLastStableTagCommit(scope: string, cwd?: string): Promise<string> {
+  return (await getLastStableTag(scope, cwd)).commit
 }

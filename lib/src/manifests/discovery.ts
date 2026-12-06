@@ -5,7 +5,12 @@ import * as path from "node:path"
 import type { Manifest } from "./registry"
 import { getAdapters } from "./registry"
 
+// never searched, whatever exclude set a caller passes: dependencies and other checkouts
+// (git worktrees under .worktrees/, .claude/worktrees/) hold copies of the repo's manifests
+export const ALWAYS_EXCLUDE = new Set(["node_modules", ".git", ".worktrees"])
+
 export const DEFAULT_EXCLUDE = new Set([
+  ".worktrees",
   "node_modules",
   ".git",
   ".github",
@@ -18,7 +23,7 @@ export const DEFAULT_EXCLUDE = new Set([
 
 export async function findManifests<R = Manifest & { path: string }>(
   dir: string,
-  opts: { exclude?: Set<string>; results?: R[] } = {}
+  opts: { exclude?: Set<string>; results?: R[]; nested?: boolean } = {}
 ): Promise<R[]> {
   const exclude = opts.exclude || DEFAULT_EXCLUDE
   const results = opts.results || []
@@ -33,6 +38,9 @@ export async function findManifests<R = Manifest & { path: string }>(
     return results
   }
 
+  // a .git file marks another checkout (a linked worktree or a submodule): not ours
+  if (opts.nested && entries.some((e) => e.name === ".git" && e.isFile())) return results
+
   for (const entry of entries) {
     const full = path.join(dir, entry.name)
 
@@ -40,8 +48,8 @@ export async function findManifests<R = Manifest & { path: string }>(
       const manifest = await parseManifest(full)
       // null means the file is not a versioned module on its own
       if (manifest) results.push({ ...manifest, path: full } as R)
-    } else if (entry.isDirectory() && !exclude.has(entry.name)) {
-      await findManifests(full, { exclude, results })
+    } else if (entry.isDirectory() && !exclude.has(entry.name) && !ALWAYS_EXCLUDE.has(entry.name)) {
+      await findManifests(full, { exclude, results, nested: true })
     }
   }
 

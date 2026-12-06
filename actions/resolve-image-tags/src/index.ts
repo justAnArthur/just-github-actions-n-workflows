@@ -19,7 +19,7 @@ async function fetchRemoteTags(repoUrl: string, token: string): Promise<string[]
       `https://x-access-token:${token}@github.com/`
     )
     try {
-      tagsRaw = await execWithTimeout(`git ls-remote --tags --refs "${authedUrl}"`, 15_000)
+      tagsRaw = await execWithTimeout(["git", "ls-remote", "--tags", "--refs", authedUrl], 15_000)
     } catch {
       log.warn("authenticated tag fetch failed, falling back to public")
     }
@@ -27,7 +27,7 @@ async function fetchRemoteTags(repoUrl: string, token: string): Promise<string[]
 
   if (!tagsRaw) {
     try {
-      tagsRaw = await execWithTimeout(`git ls-remote --tags --refs "${repoUrl}"`, 15_000)
+      tagsRaw = await execWithTimeout(["git", "ls-remote", "--tags", "--refs", repoUrl], 15_000)
     } catch {
       log.error(`failed to fetch tags from ${repoUrl}`)
       return []

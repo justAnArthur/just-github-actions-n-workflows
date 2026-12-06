@@ -160,3 +160,34 @@ describe("commitItemSemver", () => {
     expect(calculateNextSemver("0.4.3", commitItemSemver({ type: "feat", breaking: true }))).toBe("1.0.0")
   })
 })
+
+describe("promotion to stable", () => {
+  test("an rc whose core already fits the level is the release", () => {
+    expect(calculateNextSemver("1.0.0-rc.30", SEMVER.MINOR, "stable")).toBe("1.0.0")
+    expect(calculateNextSemver("1.0.0-rc.30", SEMVER.MAJOR, "stable")).toBe("1.0.0")
+    expect(calculateNextSemver("1.0.0-rc.30", SEMVER.PATCH, "stable")).toBe("1.0.0")
+    expect(calculateNextSemver("1.2.4-canary.2", SEMVER.PATCH, "stable")).toBe("1.2.4")
+  })
+
+  test("a core too low for the level is raised", () => {
+    expect(calculateNextSemver("1.2.4-canary.2", SEMVER.MINOR, "stable")).toBe("1.3.0")
+    expect(calculateNextSemver("1.3.0-canary.2", SEMVER.MAJOR, "stable")).toBe("2.0.0")
+    expect(calculateNextSemver("0.4.3-canary.1", SEMVER.MAJOR, "stable")).toBe("1.0.0")
+  })
+
+  test("a prerelease of an already released core promotes from the last stable", () => {
+    // the canary the old post-stable step left behind: same core as the release
+    expect(calculateNextSemver("1.7.1-canary.0", SEMVER.PATCH, "stable", { lastStable: "1.7.1" })).toBe("1.7.2")
+    expect(calculateNextSemver("1.7.1-canary.0", SEMVER.MINOR, "stable", { lastStable: "1.7.1" })).toBe("1.8.0")
+    // core above the last stable: unchanged rule
+    expect(calculateNextSemver("1.0.0-rc.30", SEMVER.MINOR, "stable", { lastStable: "0.9.0" })).toBe("1.0.0")
+  })
+
+  test("a stable version still bumps by its level", () => {
+    expect(calculateNextSemver("1.0.0", SEMVER.MINOR, "stable", { lastStable: "1.0.0" })).toBe("1.1.0")
+  })
+
+  test("the prerelease after a stable release sorts above it", () => {
+    expect(calculateNextSemver("1.7.1", SEMVER.PATCH, "canary")).toBe("1.7.2-canary.0")
+  })
+})

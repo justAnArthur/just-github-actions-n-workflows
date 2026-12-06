@@ -3,12 +3,13 @@ import { calculateNextSemver, commitItemSemver, SEMVER } from "@justanarthur/jus
 import type { Manifest } from "@justanarthur/just-github-actions-n-workflows-lib/manifests"
 import { findManifestsByScope, findManifests, getManifestSearchDir, updateManifest } from "@justanarthur/just-github-actions-n-workflows-lib/manifests"
 import { commitAndPush } from "@justanarthur/just-github-actions-n-workflows-lib/git/commit-n-push"
-import { tagAndPush, type TagAnnotation } from "@justanarthur/just-github-actions-n-workflows-lib/git/tag-n-push"
-import { getCommitsFromTheLastStable } from "@justanarthur/just-github-actions-n-workflows-lib/git/get-commits-from-the-last-stable"
+import { tagAndPushAll, type TagSpec } from "@justanarthur/just-github-actions-n-workflows-lib/git/tag-n-push"
+import { findLastStable, getCommitMessagesSince } from "@justanarthur/just-github-actions-n-workflows-lib/git/get-commits-from-the-last-stable"
 import { deletePrereleaseImages, manifestNameToImageName } from "@justanarthur/just-github-actions-n-workflows-lib/ghcr/delete-canary-images"
 import { detectChannel } from "@justanarthur/just-github-actions-n-workflows-lib/version/calculate-semver"
+import { versionFromTag } from "@justanarthur/just-github-actions-n-workflows-lib/git/tag-utils"
 import { parseSemver } from "@justanarthur/just-github-actions-n-workflows-lib/version/parse-semver"
-import { collectPushBumps } from "@justanarthur/just-github-actions-n-workflows-lib/version/push-bumps"
+import { collectPushBumps, isSkipBump } from "@justanarthur/just-github-actions-n-workflows-lib/version/push-bumps"
 import { log, setOutput } from "@justanarthur/just-github-actions-n-workflows-lib/github"
 import { loadSettings, releaseChannelFor } from "@justanarthur/just-github-actions-n-workflows-lib/settings"
 import { GITHUB_ACTIONS_BOT, withCoAuthors, type CoAuthor } from "@justanarthur/just-github-actions-n-workflows-lib/git/co-authors"
@@ -74,7 +75,9 @@ if (bumpToCalculatedStableEnv) {
     }
 
     try {
-      const commits = await getCommitsFromTheLastStable(manifest)
+      const lastStable = await findLastStable(manifest)
+      if (!lastStable.commit) log.info(`${manifest.name}: never released as stable, reading its whole history`)
+      const commits = (await getCommitMessagesSince(lastStable.commit)).filter((m) => !isSkipBump(m))
       log.info(`${manifest.name}: ${commits.length} commit(s) since last stable`)
 
       const parsedCommits = commits.map(parseCommitMessage)
@@ -96,7 +99,9 @@ if (bumpToCalculatedStableEnv) {
         continue
       }
 
-      const nextVersion = calculateNextSemver(manifest.version, semver, "stable")
+      const nextVersion = calculateNextSemver(manifest.version, semver, "stable", {
+        lastStable: lastStable.tag ? versionFromTag(lastStable.tag) : undefined
+      })
       log.info(`${manifest.name}: ${manifest.version} → ${nextVersion}`)
       manifestNextVersions.push([manifest, nextVersion])
     } catch (err) {
@@ -179,18 +184,16 @@ if (manifestNextVersions.length !== 0) {
   log.info("committed and pushed version bump")
 }
 
-const pushedTags: string[] = []
+const tagSpecs: TagSpec[] = manifestNextVersions.map(([manifest, newVersion]) => ({
+  name: `${manifest.name}@${newVersion}`,
+  annotation: { deployTargets: manifest.deployTargets ?? [] }
+}))
 
-for (const [manifest, newVersion] of manifestNextVersions) {
-  const annotation: TagAnnotation = {
-    deployTargets: manifest.deployTargets ?? []
-  }
-  const tag = `${manifest.name}@${newVersion}`
-  await tagAndPush(tag, annotation)
-  pushedTags.push(tag)
-  // written per tag so tags already pushed are still dispatched if a later push fails
-  setOutput("tags", JSON.stringify(pushedTags))
-  log.info(`tagged ${tag} (deployTargets: ${annotation.deployTargets.join(", ") || "none"})`)
+// one atomic push: all of the release's tags reach the remote, or none do
+await tagAndPushAll(tagSpecs)
+if (tagSpecs.length > 0) setOutput("tags", JSON.stringify(tagSpecs.map((t) => t.name)))
+for (const t of tagSpecs) {
+  log.info(`tagged ${t.name} (deployTargets: ${t.annotation!.deployTargets.join(", ") || "none"})`)
 }
 
 // --- post-stable: advance to next prerelease ---
@@ -201,7 +204,8 @@ if (bumpToCalculatedStableEnv && manifestNextVersions.length !== 0) {
   const prereleaseNextVersions: [Manifest, string][] = []
 
   for (const [manifest, stableVersion] of manifestNextVersions) {
-    const nextPrerelease = calculateNextSemver(stableVersion, undefined, prereleaseChannel)
+    // the next patch's prerelease, so it sorts above the release (1.7.1 -> 1.7.2-canary.0)
+    const nextPrerelease = calculateNextSemver(stableVersion, SEMVER.PATCH, prereleaseChannel)
     log.info(`${manifest.name}: ${stableVersion} → ${nextPrerelease} (${prereleaseChannel})`)
     prereleaseNextVersions.push([manifest, nextPrerelease])
   }
