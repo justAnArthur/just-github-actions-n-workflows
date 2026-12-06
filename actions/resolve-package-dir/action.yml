@@ -8,8 +8,15 @@ inputs:
   tag_name:
     description: "Git tag to resolve the package for (e.g. '@scope/pkg@1.2.3')"
     required: true
+  if_missing:
+    description: 'What to do when no module matches the tag: "fail" (default) or "skip" (found=false, exit 0)'
+    required: false
+    default: "fail"
 
 outputs:
+  found:
+    description: "'true' when a module matches the tag, 'false' when none does and if_missing is skip"
+    value: ${{ steps.run.outputs.found }}
   dir:
     description: "Relative path to the directory containing the matched package.json"
     value: ${{ steps.run.outputs.dir }}
@@ -36,5 +43,6 @@ runs:
       shell: bash
       env:
         TAG_NAME: ${{ inputs.tag_name }}
+        IF_MISSING: ${{ inputs.if_missing }}
       run: bun run ${{ github.action_path }}/src/index.ts
 

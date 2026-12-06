@@ -96,11 +96,24 @@ jobs:
       has_annotation: ${{ steps.meta.outputs.has_annotation }}
       publish_vercel: ${{ steps.meta.outputs.publish_vercel }}
     steps:
+      # the tag's annotation decides; resolve-tag-meta fetches it with these credentials
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          fetch-depth: 1
+
       - name: Resolve tag metadata
         id: meta
         uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-tag-meta@main
         with:
           tag: ${{ inputs.tag || github.ref_name }}
+
+      - name: Skip tags not meant for vercel
+        if: steps.meta.outputs.has_annotation == 'true' && steps.meta.outputs.publish_vercel != 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: echo "$TAG has no \"vercel\" deploy target, nothing to deploy"
 
   deploy-vercel:
     needs: resolve-meta

@@ -1,5 +1,6 @@
 import { getRequiredEnv, log, setOutput } from "@justanarthur/just-github-actions-n-workflows-lib/github"
 import { cleanTagRef, isPrerelease, prereleaseChannel, moduleFromTag, versionFromTag } from "@justanarthur/just-github-actions-n-workflows-lib/git/tag-utils"
+import { exec } from "@justanarthur/just-github-actions-n-workflows-lib/exec"
 import { readTagAnnotation } from "@justanarthur/just-github-actions-n-workflows-lib/git/tag-n-push"
 import { dockerBuildFor, loadSettings, validateDockerBuild } from "@justanarthur/just-github-actions-n-workflows-lib/settings"
 
@@ -28,6 +29,16 @@ setOutput("version", version)
 setOutput("npm_tag", npmTag)
 setOutput("is_prerelease", String(prerelease))
 setOutput("prerelease_channel", channel ?? "")
+
+// a checkout of the tag (or a shallow one) may not have the annotated tag object: fetch
+// just that tag, with the checkout's credentials, so the deploy targets decide the skip
+// before anything else is fetched
+const local = await exec(["git", "rev-parse", "-q", "--verify", `refs/tags/${tag}`]).catch(() => "")
+if (!local.trim()) {
+  await exec(["git", "fetch", "--quiet", "--no-tags", "--depth=1", "origin", `+refs/tags/${tag}:refs/tags/${tag}`], { timeoutMs: 60_000 })
+    .then(() => log.info(`fetched tag ${tag} for its annotation`))
+    .catch((err) => log.warn(`could not fetch tag ${tag}: ${err}`))
+}
 
 const annotation = await readTagAnnotation(tag)
 const deployTargets = annotation?.deployTargets ?? []
