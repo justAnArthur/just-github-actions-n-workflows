@@ -66,7 +66,8 @@ export function planPush<M extends LocatedManifest>(
   channel: string | undefined
 ): { plan: PlannedRelease<M>[]; unversioned: M[] } {
   const { bumps, reasons, unversioned } = detectUnitBumps(commits, ctx.manifests, ctx.units, {
-    rootDir: ctx.rootDir
+    rootDir: ctx.rootDir,
+    pathDetection: ctx.settings.release?.path_detection
   })
   const plan = [...bumps].map(([unit, level]) =>
     planUnitRelease(unit, level, channel, [...(reasons.get(unit) ?? [])] as ReleaseReason[]))
@@ -110,7 +111,8 @@ export async function planStable<M extends LocatedManifest>(
     if (!last.commit) log.info(`${unit.name}: never released as stable, reading its whole history`)
     const commits = await readCommitRange(last.commit ? `${last.commit}..HEAD` : "HEAD", ctx.rootDir)
     const { bumps, reasons } = detectUnitBumps(commits, ctx.manifests, ctx.units, {
-      rootDir: ctx.rootDir
+      rootDir: ctx.rootDir,
+      pathDetection: ctx.settings.release?.path_detection
     })
     const level = bumps.get(unit)
     if (level === undefined) {

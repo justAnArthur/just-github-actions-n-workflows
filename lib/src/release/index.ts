@@ -1,5 +1,5 @@
 export { readCommitRange, readCommits, readPushCommits, type CommitRecord } from "./commits"
-export { detectUnitBumps, type UnitBumps } from "./detect"
+export { detectUnitBumps, ownerOf, type UnitBumps } from "./detect"
 export { applyRelease, memberVersions, planUnitRelease, releaseTags, writeVersions, type PlannedRelease, type ReleaseReason } from "./plan"
 export { loadReleaseContext, planManual, planPrereleaseAfterStable, planPush, planStable, unitLastStable, unitsByNames, type ReleaseContext } from "./strategies"
 export { buildUnits, manifestDir, unitOf, unitVersion, type LocatedManifest, type ReleaseUnit } from "./units"

@@ -109,7 +109,14 @@ export interface ReleaseSettings {
    * the repo root) or its name. members always share one version and release together
    */
   groups?: Record<string, string[]>;
+  /**
+   * which units a change under their folder bumps without a matching commit scope:
+   * "groups" (default) only group members, "all" every package, "off" none
+   */
+  path_detection?: PathDetection;
 }
+
+export type PathDetection = "groups" | "all" | "off"
 
 export interface GitSettings {
   committer_name?: string;
@@ -310,6 +317,14 @@ function parseRelease(raw: any): ReleaseSettings | undefined {
       if (members && members.length > 0) groups[name] = members
     }
     release.groups = groups
+  }
+
+  const mode = str(raw.path_detection)
+  if (mode !== undefined) {
+    if (mode !== "groups" && mode !== "all" && mode !== "off" && mode !== "false" && mode !== "true") {
+      throw new Error(`release.path_detection must be "groups", "all" or "off", got "${mode}"`)
+    }
+    release.path_detection = mode === "false" ? "off" : mode === "true" ? "all" : mode
   }
 
   return Object.keys(release).length > 0 ? release : undefined
