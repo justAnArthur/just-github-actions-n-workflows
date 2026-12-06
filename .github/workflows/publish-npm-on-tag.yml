@@ -3,9 +3,10 @@
 # publishes a package to npm and creates a github release when a
 # version tag is pushed (e.g. "my-package@1.2.3").
 #
-# automatically skips packages that don't have "npm" in their tag
-# annotation's deploy targets. for legacy tags without annotations,
-# falls back to the check-publishable action.
+# it runs for every release tag and skips, with a log line, a tag that isn't an
+# npm package: one whose annotation doesn't name "npm" (a crate, a Swift package, a
+# capability spec), or, for a legacy tag without annotation, one with no package.json
+# here or a private one.
 #
 # a public repository publishes with npm provenance (`npm publish --provenance`,
 # which needs `id-token: write`); a private one can't have provenance, so it
@@ -27,8 +28,15 @@
 #
 #   a caller must grant `id-token: write` (with `contents: write`) for provenance.
 #
+# the package is packed by bun (which resolves workspace: and catalog: versions)
+# and uploaded with `npm publish <tarball>`, which never waits for a browser login:
+# a token that needs a one-time password fails at once with what to create instead.
+#
 # required secrets:
-#   NPM_TOKEN — npm registry publish token
+#   NPM_TOKEN — an npm granular access token with read and write on the packages
+#               (or their scope) and "bypass two-factor authentication" enabled.
+#               a token without it (or an account that requires 2FA for writes
+#               without a bypass) can't publish from CI.
 # ---
 
 name: publish-npm-on-tag
@@ -81,11 +89,26 @@ jobs:
       has_annotation: ${{ steps.meta.outputs.has_annotation }}
       publish_npm: ${{ steps.meta.outputs.publish_npm }}
     steps:
+      # the tag's annotation (its deploy targets) decides; resolve-tag-meta fetches the
+      # annotated tag with these credentials when the checkout lacks it
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          fetch-depth: 1
+
       - name: Resolve tag metadata
         id: meta
         uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-tag-meta@main
         with:
           tag: ${{ inputs.tag || github.ref_name }}
+
+      - name: Skip tags not meant for npm
+        if: steps.meta.outputs.has_annotation == 'true' && steps.meta.outputs.publish_npm != 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          TARGETS: ${{ steps.meta.outputs.deploy_targets }}
+        run: echo "$TAG is not an npm package (deploy targets $TARGETS), nothing to publish"
 
   publish-npm:
     needs: resolve-meta
@@ -108,32 +131,51 @@ jobs:
         uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-package-dir@main
         with:
           tag_name: ${{ needs.resolve-meta.outputs.tag }}
+          if_missing: skip
 
       - name: Check if package is publishable (legacy fallback)
-        if: needs.resolve-meta.outputs.has_annotation != 'true'
+        if: needs.resolve-meta.outputs.has_annotation != 'true' && steps.pkg.outputs.found == 'true'
         id: gate
         uses: justAnArthur/just-github-actions-n-workflows/actions/check-publishable@main
         with:
           dir: ${{ steps.pkg.outputs.dir }}
 
+      # one decision for every later step: a package of this repo that is meant for npm
+      - name: Decide
+        id: go
+        env:
+          FOUND: ${{ steps.pkg.outputs.found }}
+          SKIP: ${{ steps.gate.outputs.skip }}
+          TAG: ${{ needs.resolve-meta.outputs.tag }}
+        run: |
+          if [[ "$FOUND" != "true" ]]; then
+            echo "$TAG is not a package of this repository, nothing to publish"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif [[ "$SKIP" == "true" ]]; then
+            echo "$TAG is not publishable to npm (private or no package.json), nothing to publish"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install dependencies
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.go.outputs.publish == 'true'
         run: bun install --frozen-lockfile
 
       - name: Build (if build script exists)
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.go.outputs.publish == 'true'
         working-directory: ${{ steps.pkg.outputs.dir }}
         run: bun run --silent build 2>/dev/null || echo "no build script, skipping"
 
       - name: Pin workspace dependency versions
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.go.outputs.publish == 'true'
         uses: justAnArthur/just-github-actions-n-workflows/actions/pin-workspace-versions@main
         with:
           dir: ${{ steps.pkg.outputs.dir }}
 
       # provenance needs a public source repository: npm rejects it for a private one
       - name: Check provenance
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.go.outputs.publish == 'true'
         id: provenance
         env:
           PRIVATE: ${{ github.event.repository.private }}
@@ -151,43 +193,52 @@ jobs:
             echo "::notice::private repository: publishing without npm provenance (provenance needs a public source repository)"
           fi
 
-      - name: Setup Node (npm for provenance)
-        if: steps.gate.outputs.skip != 'true' && steps.provenance.outputs.enabled == 'true'
+      # npm reads the token from the .npmrc this writes (//registry.npmjs.org/:_authToken)
+      - name: Setup Node
+        if: steps.go.outputs.publish == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
-      - name: Publish to npm with provenance
-        if: steps.gate.outputs.skip != 'true' && steps.provenance.outputs.enabled == 'true'
+      # bun packs (workspace: and catalog: resolved), npm uploads the tarball: npm in CI
+      # never waits for a browser login, unlike bun publish
+      - name: Publish to npm
+        if: steps.go.outputs.publish == 'true'
         working-directory: ${{ steps.pkg.outputs.dir }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_TAG: ${{ needs.resolve-meta.outputs.npm_tag }}
+          PROVENANCE: ${{ steps.provenance.outputs.enabled }}
           DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}
         run: |
-          args=(--provenance --access public --tag "$NPM_TAG")
+          set -euo pipefail
+          if [[ -z "$NODE_AUTH_TOKEN" && "$DRY_RUN" != "true" ]]; then
+            echo "::error::set the NPM_TOKEN secret (an npm granular access token with write access and bypass 2FA)"; exit 1
+          fi
+          out="$RUNNER_TEMP/npm-pack"
+          rm -rf "$out" && mkdir -p "$out"
+          bun pm pack --destination "$out"
+          tarballs=("$out"/*.tgz)
+          args=("${tarballs[0]}" --access public --tag "$NPM_TAG")
+          [[ "$PROVENANCE" == "true" ]] && args+=(--provenance)
           [[ "$DRY_RUN" == "true" ]] && args+=(--dry-run)
-          npm publish "${args[@]}"
-
-      - name: Publish to npm
-        if: steps.gate.outputs.skip != 'true' && steps.provenance.outputs.enabled != 'true'
-        working-directory: ${{ steps.pkg.outputs.dir }}
-        env:
-          NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NPM_TAG: ${{ needs.resolve-meta.outputs.npm_tag }}
-          DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}
-        run: |
-          args=(-p --access public --tag "$NPM_TAG")
-          [[ "$DRY_RUN" == "true" ]] && args+=(--dry-run)
-          bun publish "${args[@]}"
+          log="$RUNNER_TEMP/npm-publish.log"
+          if ! npm publish "${args[@]}" 2>&1 | tee "$log"; then
+            if grep -qiE "EOTP|one-time password|two-factor|/auth/cli/" "$log"; then
+              echo "::error::npm asked for a one-time password: NPM_TOKEN must be a granular access token with \"bypass two-factor authentication\" enabled (npmjs.com → Access Tokens → Generate New Token → Granular)"
+            elif grep -qiE "E401|E403|ENEEDAUTH" "$log"; then
+              echo "::error::npm refused NPM_TOKEN: it needs read and write access to this package or its scope, and must not be expired"
+            fi
+            exit 1
+          fi
 
       - name: Fetch all tags
-        if: steps.gate.outputs.skip != 'true' && inputs.dry_run != true
+        if: steps.go.outputs.publish == 'true' && inputs.dry_run != true
         uses: justAnArthur/just-github-actions-n-workflows/actions/fetch-tags@main
 
       - name: Generate release notes
-        if: steps.gate.outputs.skip != 'true' && inputs.dry_run != true
+        if: steps.go.outputs.publish == 'true' && inputs.dry_run != true
         id: release_notes
         uses: justAnArthur/just-github-actions-n-workflows/actions/generate-release-notes@main
         with:
@@ -195,7 +246,7 @@ jobs:
           root_dir: ${{ github.workspace }}
 
       - name: Create GitHub release
-        if: steps.gate.outputs.skip != 'true' && inputs.dry_run != true
+        if: steps.go.outputs.publish == 'true' && inputs.dry_run != true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.resolve-meta.outputs.tag }}
@@ -213,4 +264,3 @@ jobs:
             ```
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-

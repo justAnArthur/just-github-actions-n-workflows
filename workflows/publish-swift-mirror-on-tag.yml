@@ -99,15 +99,13 @@ jobs:
     timeout-minutes: 15
 
     steps:
+      # the tagged tree with the job's credentials (a private source repo needs them to
+      # fetch): the tag's annotation decides before any history is fetched
       - name: Checkout repo
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.tag || github.ref_name }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Fetch all tags
-        uses: justAnArthur/just-github-actions-n-workflows/actions/fetch-tags@main
+          fetch-depth: 1
 
       - name: Resolve tag metadata
         id: meta
@@ -120,6 +118,11 @@ jobs:
         env:
           TAG: ${{ steps.meta.outputs.tag }}
         run: echo "$TAG has no \"swift-mirror\" deploy target, nothing to publish"
+
+      # subtree mode splits the folder's history
+      - name: Fetch all tags and history
+        if: steps.meta.outputs.publish_swift_mirror == 'true'
+        uses: justAnArthur/just-github-actions-n-workflows/actions/fetch-tags@main
 
       # submodule mode: the package's VERSION lives in the submodule
       - name: Checkout release submodules
@@ -172,6 +175,14 @@ jobs:
             echo "::error::$MIRROR is not public (or doesn't exist), but the mirror is configured as public"; exit 1
           fi
           echo "mirror $MIRROR is $VISIBILITY"
+
+          # the checkout's GITHUB_TOKEN header covers every github.com URL; scope it to
+          # this repository so it doesn't replace the mirror's own credential
+          header="$(git config --local --get http.https://github.com/.extraheader || true)"
+          if [[ -n "$header" ]]; then
+            git config --local --unset-all http.https://github.com/.extraheader
+            git config --local "http.https://github.com/$GITHUB_REPOSITORY/.extraheader" "$header"
+          fi
 
           if [[ -n "$DEPLOY_KEY" ]]; then
             mkdir -p ~/.ssh && chmod 700 ~/.ssh
