@@ -7,6 +7,11 @@
 # annotation's deploy targets. for legacy tags without annotations,
 # falls back to the check-publishable action.
 #
+# a public repository publishes with npm provenance (`npm publish --provenance`,
+# which needs `id-token: write`); a private one can't have provenance, so it
+# publishes without it and says so in the log. dry_run (workflow_dispatch)
+# packs and checks the package, publishes nothing and creates no release.
+#
 # copy this file into your repo's `.github/workflows/` and adjust
 # the `push.tags` pattern to match your package naming convention.
 #
@@ -20,12 +25,14 @@
 #       secrets:
 #         NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 #
+#   a caller must grant `id-token: write` (with `contents: write`) for provenance.
+#
 # required secrets:
 #   NPM_TOKEN — npm registry publish token
 # ---
 
 name: publish-npm-on-tag
-run-name: "publish-npm — ${{ inputs.tag || github.ref_name }}"
+run-name: "publish-npm — ${{ inputs.tag || github.ref_name }}${{ inputs.dry_run == true && ' (dry run)' || '' }}"
 
 on:
   push:
@@ -36,12 +43,21 @@ on:
         description: 'tag to publish (e.g. "@scope/pkg@1.2.3")'
         type: string
         required: true
+      dry_run:
+        description: "pack and check only, publish nothing"
+        type: boolean
+        required: false
+        default: false
   workflow_call:
     inputs:
       tag:
         description: 'tag to publish (e.g. "@scope/pkg@1.2.3")'
         type: string
         required: true
+      dry_run:
+        type: boolean
+        required: false
+        default: false
     secrets:
       NPM_TOKEN:
         description: "npm registry publish token"
@@ -49,6 +65,8 @@ on:
 
 permissions:
   contents: write
+  # npm provenance: the OIDC token that signs where the package was built
+  id-token: write
 
 jobs:
   resolve-meta:
@@ -113,19 +131,63 @@ jobs:
         with:
           dir: ${{ steps.pkg.outputs.dir }}
 
-      - name: Publish to npm
+      # provenance needs a public source repository: npm rejects it for a private one
+      - name: Check provenance
         if: steps.gate.outputs.skip != 'true'
+        id: provenance
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          private="$PRIVATE"
+          if [[ -z "$private" ]]; then
+            private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private 2>/dev/null || echo true)"
+          fi
+          if [[ "$private" == "false" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "public repository: publishing with npm provenance"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::private repository: publishing without npm provenance (provenance needs a public source repository)"
+          fi
+
+      - name: Setup Node (npm for provenance)
+        if: steps.gate.outputs.skip != 'true' && steps.provenance.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Publish to npm with provenance
+        if: steps.gate.outputs.skip != 'true' && steps.provenance.outputs.enabled == 'true'
         working-directory: ${{ steps.pkg.outputs.dir }}
-        run: bun publish -p --access public --tag ${{ needs.resolve-meta.outputs.npm_tag }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TAG: ${{ needs.resolve-meta.outputs.npm_tag }}
+          DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}
+        run: |
+          args=(--provenance --access public --tag "$NPM_TAG")
+          [[ "$DRY_RUN" == "true" ]] && args+=(--dry-run)
+          npm publish "${args[@]}"
+
+      - name: Publish to npm
+        if: steps.gate.outputs.skip != 'true' && steps.provenance.outputs.enabled != 'true'
+        working-directory: ${{ steps.pkg.outputs.dir }}
         env:
           NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TAG: ${{ needs.resolve-meta.outputs.npm_tag }}
+          DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}
+        run: |
+          args=(-p --access public --tag "$NPM_TAG")
+          [[ "$DRY_RUN" == "true" ]] && args+=(--dry-run)
+          bun publish "${args[@]}"
 
       - name: Fetch all tags
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.gate.outputs.skip != 'true' && inputs.dry_run != true
         uses: justAnArthur/just-github-actions-n-workflows/actions/fetch-tags@main
 
       - name: Generate release notes
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.gate.outputs.skip != 'true' && inputs.dry_run != true
         id: release_notes
         uses: justAnArthur/just-github-actions-n-workflows/actions/generate-release-notes@main
         with:
@@ -133,7 +195,7 @@ jobs:
           root_dir: ${{ github.workspace }}
 
       - name: Create GitHub release
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.gate.outputs.skip != 'true' && inputs.dry_run != true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.resolve-meta.outputs.tag }}

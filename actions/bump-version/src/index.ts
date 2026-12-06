@@ -12,6 +12,7 @@ import {
   planManual,
   planPrereleaseAfterStable,
   planPush,
+  planPublishes,
   planStable,
   readPushCommits,
   unitLastStable,
@@ -120,6 +121,9 @@ const tags = await applyRelease(plan, {
 if (tags.length > 0) setOutput("tags", JSON.stringify(tags.map((t) => t.name)))
 for (const t of tags) {
   log.info(`tagged ${t.name} (deployTargets: ${t.annotation!.deployTargets.join(", ") || "none"})`)
+}
+for (const p of planPublishes(tags)) {
+  log.info(`publish ${p.tag} → ${p.target} (${p.workflow ?? "no toolkit workflow for this target"})`)
 }
 
 // --- post-stable: advance to next prerelease ---

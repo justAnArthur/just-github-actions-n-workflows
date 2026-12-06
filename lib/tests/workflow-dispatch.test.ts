@@ -114,8 +114,10 @@ describe("toolkit templates", () => {
     expect(plans.map((p) => p?.file).sort()).toEqual([
       "deploy-on-release.yml",
       "deploy-vercel-on-tag.yml",
+      "publish-crates-on-tag.yml",
       "publish-docker-on-tag.yml",
       "publish-npm-on-tag.yml",
+      "publish-swift-mirror-on-tag.yml",
       "release-on-tag.yml"
     ])
     for (const plan of plans) expect(plan!.inputs).toEqual({ tag: SCOPED })

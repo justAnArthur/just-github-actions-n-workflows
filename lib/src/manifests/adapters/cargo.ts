@@ -172,7 +172,8 @@ const cargoAdapter: ManifestAdapter = {
   fileName: "Cargo.toml",
 
   async parseManifest(fileContent: string): Promise<Manifest | null> {
-    const mod = classifyCargoModule(Bun.TOML.parse(fileContent))
+    const parsed = Bun.TOML.parse(fileContent) as any
+    const mod = classifyCargoModule(parsed)
     if (!mod) return null
 
     const props = mod.props
@@ -182,6 +183,12 @@ const cargoAdapter: ManifestAdapter = {
     const deployTargets: string[] = []
     if (dockerfilePath) deployTargets.push("docker")
     if (props.vercelProjectId) deployTargets.push("vercel")
+    // crates.io only on an explicit `publish = true` (or a list naming crates-io): cargo's
+    // own default is to allow publishing, and app crates (src-tauri) rarely say otherwise
+    const publish = parsed?.package?.publish
+    if (mod.kind === "crate" && (publish === true || (Array.isArray(publish) && publish.includes("crates-io")))) {
+      deployTargets.push("crates")
+    }
 
     // allow explicit override via metadata.justactions.deployTargets
     const explicitTargets = toStringList(props.deployTargets)?.filter(Boolean) ?? null
@@ -194,6 +201,7 @@ const cargoAdapter: ManifestAdapter = {
       dockerContext: props.dockerContext,
       scopeAliases,
       deployTargets: explicitTargets ?? deployTargets,
+      packageName: mod.packageName,
       gitCommitScopeRelatedNames: scopeAliases.length > 0 ? scopeAliases : undefined
     }
   },
