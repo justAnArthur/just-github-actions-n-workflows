@@ -5,5 +5,8 @@ export { registerAdapter, getAdapters } from "./registry"
 import "./adapters/npm"
 import "./adapters/maven"
 import "./adapters/cargo"
+import "./adapters/capability"
+import "./adapters/swift-version"
+import "./adapters/gradle"
 
 export { findManifests, parseManifest, findManifestByName, findManifestsByScope, updateManifest, getManifestSearchDir } from "./discovery"

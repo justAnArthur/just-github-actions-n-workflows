@@ -62,7 +62,7 @@ export async function parseManifest(filePath: string): Promise<Manifest | null> 
   if (!adapter) throw new Error(`no manifest adapter for file: ${filePath}`)
 
   const content = await fs.readFile(filePath, "utf-8")
-  return adapter.parseManifest(content)
+  return adapter.parseManifest(content, filePath)
 }
 
 type Scoped = Pick<Manifest, "name" | "scopeAliases">
