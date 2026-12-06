@@ -4,7 +4,7 @@ import { findManifests, findManifestsByScope } from "../manifests"
 
 // --- types ---
 
-export type ManifestType = "npm" | "maven" | "cargo" | string
+export type ManifestType = "npm" | "maven" | "cargo" | "capability" | "swift" | "gradle" | string
 
 export type Module = {
   name: string;
@@ -26,6 +26,9 @@ function detectManifestType(filePath: string): ManifestType {
     case "package.json": return "npm"
     case "pom.xml": return "maven"
     case "Cargo.toml": return "cargo"
+    case "capability.json": return "capability"
+    case "VERSION": return "swift"
+    case "gradle.properties": return "gradle"
     default: return fileName
   }
 }

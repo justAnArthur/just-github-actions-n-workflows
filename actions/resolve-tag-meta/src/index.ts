@@ -13,6 +13,7 @@ const pkgName = moduleFromTag(tag)
 const version = versionFromTag(tag)
 const prerelease = isPrerelease(version)
 const channel = prereleaseChannel(version)
+// every prerelease gets its channel as dist-tag (next, preview, …): never "latest"
 const npmTag = channel ?? "latest"
 
 log.info(`package: ${pkgName}`)
@@ -37,6 +38,9 @@ setOutput("deploy_targets", JSON.stringify(deployTargets))
 setOutput("publish_npm", String(deployTargets.includes("npm")))
 setOutput("publish_docker", String(deployTargets.includes("docker")))
 setOutput("publish_vercel", String(deployTargets.includes("vercel")))
+setOutput("publish_crates", String(deployTargets.includes("crates")))
+setOutput("publish_swift_mirror", String(deployTargets.includes("swift-mirror")))
+setOutput("publish_maven", String(deployTargets.includes("maven")))
 setOutput("has_annotation", String(annotation !== null))
 
 // build settings from .justactions.yml; secrets in them stay templates

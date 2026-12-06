@@ -1,0 +1,43 @@
+# publish-maven-central-on-tag.yml
+# ---
+# STUB: publishing to Maven Central is not implemented yet.
+#
+# TODO(maven-central): publish a Gradle (gradle.properties) or Maven (pom.xml)
+# module whose tag annotation names "maven" to the Central Portal
+# (io.github.justanarthur needs no domain), signed with GPG. secrets it will need:
+# MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD (portal token), MAVEN_GPG_PRIVATE_KEY,
+# MAVEN_GPG_PASSPHRASE. it comes with the first JVM consumer.
+#
+# it has no tag trigger on purpose, so installing it changes nothing; dispatching
+# it only says what it would publish.
+# ---
+
+name: publish-maven-central-on-tag
+run-name: "publish-maven-central — ${{ inputs.tag }} (stub)"
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'tag to publish (e.g. "kit-process@1.2.3")'
+        type: string
+        required: true
+      dry_run:
+        description: "check only, publish nothing"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish-maven-central:
+    runs-on: ${{ fromJSON(vars.JUSTACTIONS_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 5
+    steps:
+      - name: Not implemented
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          echo "::warning::publish-maven-central-on-tag is a stub: $TAG was not published (TODO: Central Portal + GPG signing)"

@@ -104,7 +104,19 @@ export interface ReleaseSettings {
    * channel of the manifest's current version
    */
   branches?: Record<string, string>;
+  /**
+   * linked version groups: group name -> members, each a manifest's folder (relative to
+   * the repo root) or its name. members always share one version and release together
+   */
+  groups?: Record<string, string[]>;
+  /**
+   * which units a change under their folder bumps without a matching commit scope:
+   * "groups" (default) only group members, "all" every package, "off" none
+   */
+  path_detection?: PathDetection;
 }
+
+export type PathDetection = "groups" | "all" | "off"
 
 export interface GitSettings {
   committer_name?: string;
@@ -291,6 +303,33 @@ function parseDockerBuild(raw: any): DockerBuildSettings | undefined {
   return docker
 }
 
+function parseRelease(raw: any): ReleaseSettings | undefined {
+  if (!raw || typeof raw !== "object") return undefined
+  const release: ReleaseSettings = {}
+  const branches = strMap(raw.branches)
+  if (branches) release.branches = branches
+
+  if (raw.groups && typeof raw.groups === "object" && !Array.isArray(raw.groups)) {
+    const groups: Record<string, string[]> = {}
+    for (const [name, value] of Object.entries<any>(raw.groups)) {
+      // a list, or { members: [...] } to leave room for per-group options
+      const members = strList(Array.isArray(value) || typeof value === "string" ? value : value?.members)
+      if (members && members.length > 0) groups[name] = members
+    }
+    release.groups = groups
+  }
+
+  const mode = str(raw.path_detection)
+  if (mode !== undefined) {
+    if (mode !== "groups" && mode !== "all" && mode !== "off" && mode !== "false" && mode !== "true") {
+      throw new Error(`release.path_detection must be "groups", "all" or "off", got "${mode}"`)
+    }
+    release.path_detection = mode === "false" ? "off" : mode === "true" ? "all" : mode
+  }
+
+  return Object.keys(release).length > 0 ? release : undefined
+}
+
 function parseDocker(raw: any): DockerSettings | undefined {
   if (!raw || typeof raw !== "object") return undefined
   const docker: DockerSettings = {}
@@ -418,8 +457,8 @@ export function parseSettingsYaml(content: string): Settings {
   const docker = parseDocker(raw.docker)
   if (docker) settings.docker = docker
 
-  const branches = strMap(raw.release?.branches)
-  if (branches) settings.release = { branches }
+  const release = parseRelease(raw.release)
+  if (release) settings.release = release
 
   if (raw.git) {
     settings.git = {

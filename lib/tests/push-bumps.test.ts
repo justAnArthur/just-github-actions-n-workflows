@@ -119,3 +119,14 @@ describe("findManifestsByScope", () => {
     expect(bumps.size).toBe(0)
   })
 })
+
+describe("collectPushBumps [skip bump]", () => {
+  test("a [skip bump] commit in the middle of a push bumps nothing", () => {
+    const lib = manifest("lib", "1.0.0")
+    const { bumps } = collectPushBumps(
+      ["fix(lib): first", "feat(lib): regenerate fixtures [skip bump]", "fix(lib): last"],
+      [lib]
+    )
+    expect(bumps.get(lib)).toBe(SEMVER.PATCH)
+  })
+})

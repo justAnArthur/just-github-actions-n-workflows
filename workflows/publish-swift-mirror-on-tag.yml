@@ -1,0 +1,181 @@
+# publish-swift-mirror-on-tag.yml
+# ---
+# publishes a Swift package that lives in a folder of a monorepo (e.g. swift/)
+# to a mirror repository when its release tag is pushed. SwiftPM reads versions
+# only from plain semver tags at a repository root, which a monorepo can't have
+# for each of its packages, so the folder is split out (git subtree split) and
+# pushed to the mirror's branch, and the mirror is tagged with the plain version
+# from the folder's VERSION file (e.g. "0.2.0").
+#
+# a tag is published only when its annotation names "swift-mirror": bump-version
+# writes that for a VERSION file next to a Package.swift. the split history is
+# deterministic, so every release fast-forwards the mirror's branch; the push
+# fails rather than force-pushing when the mirror was changed by hand. create the
+# mirror empty (no README or license commit), or its first push is rejected.
+#
+# configuration (repository variables, or inputs when dispatched or called):
+#   SWIFT_MIRROR_REPO        owner/name of the mirror, e.g. justAnArthur/just-kit-swift
+#   SWIFT_MIRROR_VISIBILITY  "private" (default) or "public": what the mirror is meant
+#                            to be. the source repo may be private; publishing its Swift
+#                            folder to a public mirror is a decision, so the workflow
+#                            refuses when the mirror's actual visibility differs:
+#                            a public mirror while "private" is configured, or a mirror
+#                            that is not public while "public" is configured.
+#   SWIFT_MIRROR_BRANCH      the mirror's branch, default main
+#
+# required secrets (one of):
+#   SWIFT_MIRROR_DEPLOY_KEY  an SSH deploy key with write access to the mirror
+#   SWIFT_MIRROR_TOKEN       a token that can push to the mirror (fine-grained:
+#                            contents read and write on the mirror)
+#
+# dry_run (workflow_dispatch) splits the folder and runs `git push --dry-run`.
+# ---
+
+name: publish-swift-mirror-on-tag
+run-name: "publish-swift-mirror — ${{ inputs.tag || github.ref_name }}${{ inputs.dry_run == true && ' (dry run)' || '' }}"
+
+on:
+  push:
+    tags: [ "**@*" ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'tag to publish (e.g. "just-kit-swift@1.2.3")'
+        type: string
+        required: true
+      dry_run:
+        description: "split and check only, push nothing"
+        type: boolean
+        required: false
+        default: false
+      mirror_repo:
+        description: "owner/name of the mirror (default: the SWIFT_MIRROR_REPO variable)"
+        type: string
+        required: false
+        default: ""
+      mirror_visibility:
+        description: 'what the mirror is meant to be: "private" or "public" (default: the SWIFT_MIRROR_VISIBILITY variable, else private)'
+        type: string
+        required: false
+        default: ""
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+      dry_run:
+        type: boolean
+        required: false
+        default: false
+      mirror_repo:
+        type: string
+        required: false
+        default: ""
+      mirror_visibility:
+        type: string
+        required: false
+        default: ""
+    secrets:
+      SWIFT_MIRROR_DEPLOY_KEY:
+        required: false
+      SWIFT_MIRROR_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish-swift-mirror:
+    runs-on: ${{ fromJSON(vars.JUSTACTIONS_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch all tags
+        uses: justAnArthur/just-github-actions-n-workflows/actions/fetch-tags@main
+
+      - name: Resolve tag metadata
+        id: meta
+        uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-tag-meta@main
+        with:
+          tag: ${{ inputs.tag || github.ref_name }}
+
+      - name: Skip tags not meant for the Swift mirror
+        if: steps.meta.outputs.publish_swift_mirror != 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: echo "$TAG has no \"swift-mirror\" deploy target, nothing to publish"
+
+      - name: Resolve package directory
+        if: steps.meta.outputs.publish_swift_mirror == 'true'
+        id: pkg
+        uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-package-dir@main
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+
+      - name: Split and push to the mirror
+        if: steps.meta.outputs.publish_swift_mirror == 'true'
+        env:
+          DIR: ${{ steps.pkg.outputs.dir }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          TAG_VERSION: ${{ steps.meta.outputs.version }}
+          MIRROR: ${{ inputs.mirror_repo || vars.SWIFT_MIRROR_REPO }}
+          VISIBILITY: ${{ inputs.mirror_visibility || vars.SWIFT_MIRROR_VISIBILITY || 'private' }}
+          BRANCH: ${{ vars.SWIFT_MIRROR_BRANCH || 'main' }}
+          DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}
+          DEPLOY_KEY: ${{ secrets.SWIFT_MIRROR_DEPLOY_KEY }}
+          TOKEN: ${{ secrets.SWIFT_MIRROR_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$MIRROR" ]]; then
+            echo "::error::set the SWIFT_MIRROR_REPO repository variable (owner/name of the mirror)"; exit 1
+          fi
+          if [[ "$VISIBILITY" != "private" && "$VISIBILITY" != "public" ]]; then
+            echo "::error::mirror visibility must be \"private\" or \"public\", got \"$VISIBILITY\""; exit 1
+          fi
+
+          # the version SwiftPM will see: the folder's VERSION, which must match the tag
+          version="$(head -n 1 "$DIR/VERSION" | tr -d '[:space:]')"
+          if [[ "$version" != "$TAG_VERSION" ]]; then
+            echo "::error::$DIR/VERSION says $version but the tag is $TAG_VERSION"; exit 1
+          fi
+
+          # an anonymous API read answers 200 only for a public repository
+          status="$(curl -s -o /dev/null -w '%{http_code}' "https://api.github.com/repos/$MIRROR")"
+          if [[ "$VISIBILITY" == "private" && "$status" == "200" ]]; then
+            echo "::error::$MIRROR is public, but the mirror is configured as private: refusing to publish. Set SWIFT_MIRROR_VISIBILITY=public if it is meant to be public."; exit 1
+          fi
+          if [[ "$VISIBILITY" == "public" && "$status" != "200" ]]; then
+            echo "::error::$MIRROR is not public (or doesn't exist), but the mirror is configured as public"; exit 1
+          fi
+          echo "mirror $MIRROR is $VISIBILITY"
+
+          if [[ -n "$DEPLOY_KEY" ]]; then
+            mkdir -p ~/.ssh && chmod 700 ~/.ssh
+            printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/swift_mirror && chmod 600 ~/.ssh/swift_mirror
+            ssh-keyscan -t ed25519,rsa github.com >> ~/.ssh/known_hosts 2>/dev/null
+            export GIT_SSH_COMMAND="ssh -i ~/.ssh/swift_mirror -o IdentitiesOnly=yes"
+            remote="git@github.com:$MIRROR.git"
+          elif [[ -n "$TOKEN" ]]; then
+            echo "::add-mask::$TOKEN"
+            remote="https://x-access-token:$TOKEN@github.com/$MIRROR.git"
+          elif [[ "$DRY_RUN" == "true" ]]; then
+            remote="https://github.com/$MIRROR.git"
+          else
+            echo "::error::set the SWIFT_MIRROR_DEPLOY_KEY or SWIFT_MIRROR_TOKEN secret"; exit 1
+          fi
+
+          split="$(git subtree split --prefix="$DIR" HEAD)"
+          echo "split $DIR at $TAG → $split, mirror tag $version"
+
+          # the branch and the plain semver tag land together or not at all
+          args=(--atomic)
+          [[ "$DRY_RUN" == "true" ]] && args+=(--dry-run)
+          git push "${args[@]}" "$remote" "$split:refs/heads/$BRANCH" "$split:refs/tags/$version"
+          [[ "$DRY_RUN" == "true" ]] && echo "dry run: nothing pushed" || echo "published $MIRROR@$version"

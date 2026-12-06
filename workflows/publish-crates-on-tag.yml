@@ -1,0 +1,112 @@
+# publish-crates-on-tag.yml
+# ---
+# publishes a crate to crates.io when its release tag is pushed (e.g.
+# "just-kit-claude-code@0.2.0"), after the workspace crates it depends on by
+# path, dependencies first. versions already on crates.io are skipped, so the
+# several tags of one release group (or a rerun) never publish twice.
+#
+# a crate is published only when its tag annotation names "crates": bump-version
+# writes that for a Cargo.toml with `publish = true` (or `publish = ["crates-io"]`)
+# in [package], or with "crates" in [package.metadata.justactions] deployTargets.
+# every other tag skips the job.
+#
+# copy this file into your repo's `.github/workflows/`. bump-version dispatches
+# it for each new tag. dry_run (workflow_dispatch) packages and checks the crate
+# with `cargo publish --dry-run` and publishes nothing.
+#
+# can also be called as a reusable workflow:
+#
+#   jobs:
+#     publish:
+#       uses: justAnArthur/just-github-actions-n-workflows/.github/workflows/publish-crates-on-tag.yml@main
+#       with:
+#         tag: ${{ github.ref_name }}
+#       secrets:
+#         CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+#
+# required secrets:
+#   CARGO_REGISTRY_TOKEN — a crates.io API token with the publish-new and
+#                          publish-update scopes (not needed for dry_run)
+# ---
+
+name: publish-crates-on-tag
+run-name: "publish-crates — ${{ inputs.tag || github.ref_name }}${{ inputs.dry_run == true && ' (dry run)' || '' }}"
+
+on:
+  push:
+    tags: [ "**@*" ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'tag to publish (e.g. "my-crate@1.2.3")'
+        type: string
+        required: true
+      dry_run:
+        description: "check and package only, publish nothing"
+        type: boolean
+        required: false
+        default: false
+  workflow_call:
+    inputs:
+      tag:
+        description: 'tag to publish (e.g. "my-crate@1.2.3")'
+        type: string
+        required: true
+      dry_run:
+        type: boolean
+        required: false
+        default: false
+    secrets:
+      CARGO_REGISTRY_TOKEN:
+        description: "crates.io API token"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish-crates:
+    runs-on: ${{ fromJSON(vars.JUSTACTIONS_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+
+      - name: Fetch all tags
+        uses: justAnArthur/just-github-actions-n-workflows/actions/fetch-tags@main
+
+      - name: Resolve tag metadata
+        id: meta
+        uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-tag-meta@main
+        with:
+          tag: ${{ inputs.tag || github.ref_name }}
+
+      - name: Skip tags not meant for crates.io
+        if: steps.meta.outputs.publish_crates != 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: echo "$TAG has no \"crates\" deploy target, nothing to publish"
+
+      - name: Resolve crate directory
+        if: steps.meta.outputs.publish_crates == 'true'
+        id: pkg
+        uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-package-dir@main
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+
+      - name: Setup Rust
+        if: steps.meta.outputs.publish_crates == 'true'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Publish to crates.io
+        if: steps.meta.outputs.publish_crates == 'true'
+        uses: justAnArthur/just-github-actions-n-workflows/actions/publish-crates@main
+        with:
+          dir: ${{ steps.pkg.outputs.dir }}
+          dry_run: ${{ inputs.dry_run == true && 'true' || 'false' }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}

@@ -20,10 +20,7 @@ async function generateReleaseNotes(
   let previousTag = ""
 
   try {
-    const allTagsOutput = await execWithTimeout(
-      `git tag --list '${moduleName}@*' --sort=-creatordate`,
-      10_000
-    )
+    const allTagsOutput = await execWithTimeout(["git", "tag", "--list", `${moduleName}@*`, "--sort=-creatordate"], 10_000)
     const allTags = allTagsOutput.trim().split("\n").filter(Boolean)
     log.info(`found ${allTags.length} tag(s) for ${moduleName}`)
 
@@ -61,7 +58,7 @@ async function generateReleaseNotes(
   let stdout = ""
   try {
     stdout = await execWithTimeout(
-      `git log '${previousTag}'..'${tagName}' --pretty=format:%B -z --no-merges`,
+      ["git", "log", `${previousTag}..${tagName}`, "--pretty=format:%B", "-z", "--no-merges", "--"],
       20_000
     )
   } catch (err) {

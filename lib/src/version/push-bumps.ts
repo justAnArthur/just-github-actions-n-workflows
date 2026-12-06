@@ -4,6 +4,12 @@ import type { Manifest } from "../manifests"
 import { findManifestsByScope } from "../manifests"
 import { commitItemSemver } from "./calculate-semver"
 
+// a commit marked [skip bump] bumps nothing, wherever it sits in the push; the workflow
+// only checks the head commit
+export function isSkipBump(message: string): boolean {
+  return message.includes("[skip bump]")
+}
+
 // highest bump level per manifest named by a scope in the pushed commits.
 // a manifest without a version (docs deployed elsewhere, never released)
 // is reported in `unversioned` instead of bumped.
@@ -18,7 +24,7 @@ export function collectPushBumps<M extends Manifest>(
   const versioned = manifests.filter((m) => m.version)
   const nonVersioned = manifests.filter((m) => !m.version)
 
-  const items = commitMessages.map(parseCommitMessage).flatMap((c) => c.items)
+  const items = commitMessages.filter((m) => !isSkipBump(m)).map(parseCommitMessage).flatMap((c) => c.items)
 
   for (const item of items) {
     const level = commitItemSemver(item)

@@ -6,17 +6,37 @@ export type TagAnnotation = {
   deployTargets: string[];
 }
 
-export async function tagAndPush(
-  tagName: string,
-  annotation?: TagAnnotation
-): Promise<void> {
+export type TagSpec = { name: string; annotation?: TagAnnotation }
+
+async function createTag({ name, annotation }: TagSpec): Promise<void> {
   if (annotation) {
-    const message = JSON.stringify(annotation)
-    await $`git tag -a ${tagName} -m ${message}`
+    await $`git tag -a ${name} -m ${JSON.stringify(annotation)}`.quiet()
   } else {
-    await $`git tag ${tagName}`
+    await $`git tag ${name}`.quiet()
   }
-  await $`git push origin ${tagName}`
+}
+
+// creates every tag, then pushes them in one atomic push: either the remote gets all of
+// them or none, so a failure never leaves part of a release tagged. a failed push deletes
+// the local tags again, so a retry starts clean.
+export async function tagAndPushAll(tags: TagSpec[], remote: string = "origin"): Promise<void> {
+  if (tags.length === 0) return
+  const created: string[] = []
+  try {
+    for (const tag of tags) {
+      await createTag(tag)
+      created.push(tag.name)
+    }
+    const refs = tags.map((t) => `refs/tags/${t.name}`)
+    await $`git push --atomic ${remote} ${refs}`.quiet()
+  } catch (err) {
+    for (const name of created) await $`git tag -d ${name}`.quiet().nothrow()
+    throw err
+  }
+}
+
+export async function tagAndPush(tagName: string, annotation?: TagAnnotation): Promise<void> {
+  await tagAndPushAll([{ name: tagName, annotation }])
 }
 
 export async function readTagAnnotation(

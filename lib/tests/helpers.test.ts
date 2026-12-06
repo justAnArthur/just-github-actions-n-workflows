@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { manifestNameToImageName } from "../src/ghcr/delete-canary-images"
-import { cleanTagRef, isPrerelease, moduleFromTag, versionFromTag } from "../src/git/tag-utils"
+import { cleanTagRef, isPrerelease, moduleFromTag, prereleaseChannel, versionFromTag } from "../src/git/tag-utils"
 
 describe("manifestNameToImageName", () => {
   test("strips @ prefix and replaces /", () => {
@@ -38,3 +38,24 @@ describe("tag-utils", () => {
   })
 })
 
+
+describe("prerelease channels", () => {
+  test("any channel name is a prerelease, not only canary/rc/alpha/beta", () => {
+    expect(isPrerelease("1.0.0-next.3")).toBe(true)
+    expect(prereleaseChannel("1.0.0-next.3")).toBe("next")
+    expect(prereleaseChannel("2.0.0-preview.1")).toBe("preview")
+    expect(prereleaseChannel("1.0.0-rc1")).toBe("rc")
+    expect(prereleaseChannel("1.0.0-Beta.1")).toBe("beta")
+  })
+
+  test("a numeric prerelease is still not latest", () => {
+    expect(isPrerelease("1.0.0-0.3")).toBe(true)
+    expect(prereleaseChannel("1.0.0-0.3")).toBe("prerelease")
+  })
+
+  test("stable versions have no channel", () => {
+    expect(isPrerelease("1.0.0")).toBe(false)
+    expect(isPrerelease("v1.0.0+build.5")).toBe(false)
+    expect(prereleaseChannel("1.0.0")).toBeUndefined()
+  })
+})
