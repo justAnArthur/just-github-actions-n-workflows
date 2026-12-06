@@ -146,6 +146,9 @@ Each of `publish-npm-on-tag.yml`, `publish-docker-on-tag.yml`, `deploy-vercel-on
 - **A crate was not published** → its `Cargo.toml` needs `publish = true`; check the `publish_crates` output. A crate that depends on a workspace crate with `publish = false` fails.
 - **The Swift mirror refused (submodule mode)** → the mirror has no plain tag at the commit the release pins: the bump's mirror push failed, or the tag was moved. The workflow names both commits.
 - **The Swift mirror refused** → the mirror's real visibility differs from `SWIFT_MIRROR_VISIBILITY` (default `private`), or `swift/VERSION` doesn't match the tag, or the mirror has commits the split doesn't (create it empty).
+- **A publish workflow ran for another kind of tag** → it is dispatched for every release tag and skips, successfully, a tag whose annotation doesn't name its target (`... nothing to publish` in the log). A red run on a foreign tag is a bug in the workflow.
+- **npm asked for a one-time password / a browser login** → `NPM_TOKEN` lacks "Bypass two-factor authentication": create a granular access token with it.
+- **crates.io: "A verified email address is required"** → verify the email of the crates.io account that owns `CARGO_REGISTRY_TOKEN`, then re-run `publish-crates-on-tag.yml` for the tag.
 - **npm published without provenance** → the repo is private; provenance needs a public source repo. The log says so.
 
 To inspect a tag's annotation:
@@ -191,8 +194,8 @@ Re-dispatch is the right tool when a tag annotation is missing or the workflow e
 
 | Secret | Used by |
 |--------|---------|
-| `NPM_TOKEN` | `publish-npm-on-tag.yml`; optional in `publish-docker-on-tag.yml` (BuildKit secret via `.justactions.yml` `docker.secrets`, never a build arg) |
-| `CARGO_REGISTRY_TOKEN` | `publish-crates-on-tag.yml` |
+| `NPM_TOKEN` | `publish-npm-on-tag.yml`: an npm granular access token with read and write on the packages and "Bypass two-factor authentication" checked (without it CI can't publish); optional in `publish-docker-on-tag.yml` (BuildKit secret via `.justactions.yml` `docker.secrets`, never a build arg) |
+| `CARGO_REGISTRY_TOKEN` | `publish-crates-on-tag.yml`: crates.io token with publish-new and publish-update; the account needs a verified email |
 | `SWIFT_MIRROR_DEPLOY_KEY` or `SWIFT_MIRROR_TOKEN` | `bump-version.yml` when a release group member is a submodule; `publish-swift-mirror-on-tag.yml`, with the repository variables `SWIFT_MIRROR_REPO` (owner/name), `SWIFT_MIRROR_VISIBILITY` (`private` default, or `public`) and optionally `SWIFT_MIRROR_BRANCH` |
 | `VERCEL_DEPLOY_HOOK_URL` | `deploy-vercel-on-tag.yml` |
 | `SSH_PRIVATE_KEY`, `SERVER_USERNAME`, `DOCKER_USERNAME`, `DOCKER_PASSWORD` | `deploy-docker-compose.yml` (and `deploy.yml` for ssh targets) |
@@ -238,16 +241,20 @@ The relevant publish step in `publish-npm-on-tag.yml` is:
 
 ```yaml
 - name: Publish to npm
-  if: steps.gate.outputs.skip != 'true' && steps.provenance.outputs.enabled != 'true'
+  if: steps.go.outputs.publish == 'true'
   working-directory: ${{ steps.pkg.outputs.dir }}
-  run: bun publish -p --access public --tag "$NPM_TAG"
+  env:
+    NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+  run: |
+    bun pm pack --destination "$out"        # workspace: and catalog: resolved
+    npm publish "$out"/*.tgz --access public --tag "$NPM_TAG" [--provenance]
 ```
 
-A public repository publishes with `npm publish --provenance` instead (the workflow has `id-token: write`); both read `publishConfig` and `.npmrc` from the package directory on every invocation. **That is the supported override surface.**
+`bun pm pack` builds the tarball, `npm publish` uploads it from the package directory (with `--provenance` from a public repository; the workflow has `id-token: write`), reading `publishConfig` and `.npmrc` from there. **That is the supported override surface.**
 
 Things you must NOT do, even if they look like the right call:
 
-- Replace the `bun publish` step with a `.npmrc` swap + second `bun publish` call to hit a second registry. The toolkit's design for dual-registry is to copy `publish-npm-on-tag.yml` to `publish-gh-packages.yml` in `.github/workflows/` (both fire on `**@*`); do not patch the upstream copy.
+- Replace the publish step with a `.npmrc` swap + a second publish call to hit a second registry. The toolkit's design for dual-registry is to copy `publish-npm-on-tag.yml` to `publish-gh-packages.yml` in `.github/workflows/` (both fire on `**@*`); do not patch the upstream copy.
 - Comment out or remove the `Create GitHub release` step from `publish-npm-on-tag.yml`. That release is bundled by design. If you don't want it, either accept it, or stop using `publish-npm-on-tag.yml` and write your own (then you own the maintenance — updates won't help you).
 - Add `# toolkit-ref: <sha>` / `# local-edit:` banner comments to track your changes. These are deleted on next `update`. The lockfile at `.github/workflows/.toolkit-lock.json` already tracks the ref — read it.
 
