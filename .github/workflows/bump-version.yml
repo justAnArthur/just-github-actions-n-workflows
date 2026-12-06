@@ -36,8 +36,15 @@
 # ref, with the tag as their `tag` input. that's why it needs
 # `actions: write` — a reusable-workflow caller must grant it too.
 #
+# a release group member can live in a git submodule (e.g. swift/ pointing at a
+# private Swift mirror): its version is committed, tagged (plain semver) and pushed
+# in the submodule first, then the parent's bump commit carries the moved gitlink.
+# the submodule needs its own credential, SWIFT_MIRROR_TOKEN or SWIFT_MIRROR_DEPLOY_KEY.
+#
 # required secrets:
 #   (none — uses the auto-provided GITHUB_TOKEN)
+#   SWIFT_MIRROR_TOKEN / SWIFT_MIRROR_DEPLOY_KEY — only for a release group member
+#              in a git submodule (write access to the submodule's repository)
 #   GH_TOKEN — optional PAT for private packages / cross-repo registry access;
 #              deletes the prerelease images instead of GITHUB_TOKEN when set
 # ---
@@ -105,6 +112,12 @@ on:
       GH_TOKEN:
         description: "optional PAT for private packages / cross-repo registry access (falls back to GITHUB_TOKEN)"
         required: false
+      SWIFT_MIRROR_TOKEN:
+        description: "token for a release group member that is a git submodule (e.g. the Swift mirror)"
+        required: false
+      SWIFT_MIRROR_DEPLOY_KEY:
+        description: "SSH deploy key for that submodule, when no token is set"
+        required: false
 
 permissions:
   contents: write
@@ -130,6 +143,15 @@ jobs:
 
       - name: Fetch all tags and history
         uses: justAnArthur/just-github-actions-n-workflows/actions/fetch-tags@main
+
+      # a release group member that is a git submodule (swift/ -> the Swift mirror) is
+      # committed, tagged and pushed in the submodule; it needs its own credential
+      - name: Checkout release submodules
+        if: hashFiles('.gitmodules') != ''
+        uses: justAnArthur/just-github-actions-n-workflows/actions/checkout-submodules@main
+        with:
+          token: ${{ secrets.SWIFT_MIRROR_TOKEN }}
+          ssh_key: ${{ secrets.SWIFT_MIRROR_DEPLOY_KEY }}
 
       - name: Configure git user
         id: git_user

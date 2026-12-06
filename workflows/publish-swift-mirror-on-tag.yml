@@ -28,7 +28,16 @@
 #   SWIFT_MIRROR_TOKEN       a token that can push to the mirror (fine-grained:
 #                            contents read and write on the mirror)
 #
-# dry_run (workflow_dispatch) splits the folder and runs `git push --dry-run`.
+# two modes, picked by what the package's folder is in the tagged commit:
+#   - a plain folder (subtree mode): split and pushed as above.
+#   - a git submodule of the mirror (submodule mode): bump-version has already
+#     committed VERSION in the mirror, tagged it with the plain version and pushed it,
+#     before the parent's bump commit moved the gitlink. nothing is split or pushed
+#     here: the workflow checks that the mirror has the tag at exactly the pinned
+#     commit and that the visibility matches, and fails if not.
+#
+# dry_run (workflow_dispatch) splits the folder and runs `git push --dry-run`
+# (subtree mode), or runs the same read-only checks (submodule mode).
 # ---
 
 name: publish-swift-mirror-on-tag
@@ -112,6 +121,14 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: echo "$TAG has no \"swift-mirror\" deploy target, nothing to publish"
 
+      # submodule mode: the package's VERSION lives in the submodule
+      - name: Checkout release submodules
+        if: steps.meta.outputs.publish_swift_mirror == 'true' && hashFiles('.gitmodules') != ''
+        uses: justAnArthur/just-github-actions-n-workflows/actions/checkout-submodules@main
+        with:
+          token: ${{ secrets.SWIFT_MIRROR_TOKEN }}
+          ssh_key: ${{ secrets.SWIFT_MIRROR_DEPLOY_KEY }}
+
       - name: Resolve package directory
         if: steps.meta.outputs.publish_swift_mirror == 'true'
         id: pkg
@@ -119,7 +136,7 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
 
-      - name: Split and push to the mirror
+      - name: Publish to the mirror (split and push, or check the submodule's tag)
         if: steps.meta.outputs.publish_swift_mirror == 'true'
         env:
           DIR: ${{ steps.pkg.outputs.dir }}
@@ -169,6 +186,22 @@ jobs:
             remote="https://github.com/$MIRROR.git"
           else
             echo "::error::set the SWIFT_MIRROR_DEPLOY_KEY or SWIFT_MIRROR_TOKEN secret"; exit 1
+          fi
+
+          # submodule mode: the folder is a gitlink, and bump-version pushed the mirror
+          if [[ "$(git ls-tree HEAD -- "$DIR" | awk '{print $2}')" == "commit" ]]; then
+            pinned="$(git rev-parse "HEAD:$DIR")"
+            refs="$(git ls-remote "$remote" "refs/tags/$version" "refs/tags/$version^{}")"
+            tagged="$(awk '/\^\{\}$/ {print $1}' <<< "$refs")"
+            [[ -z "$tagged" ]] && tagged="$(awk '{print $1}' <<< "$refs" | head -n 1)"
+            if [[ -z "$tagged" ]]; then
+              echo "::error::$MIRROR has no tag $version; $TAG pins $DIR at $pinned. run the bump again, or tag $pinned as $version on the mirror"; exit 1
+            fi
+            if [[ "$tagged" != "$pinned" ]]; then
+              echo "::error::$MIRROR has $version at $tagged, but $TAG pins $DIR at $pinned"; exit 1
+            fi
+            echo "submodule mode: $MIRROR has $version at the pinned commit $pinned, nothing to push"
+            exit 0
           fi
 
           split="$(git subtree split --prefix="$DIR" HEAD)"
