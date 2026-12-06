@@ -14,6 +14,8 @@
     "./manifests/adapters/*": "./src/manifests/adapters/*.ts",
     "./modules": "./src/modules/index.ts",
     "./modules/*": "./src/modules/*.ts",
+    "./release": "./src/release/index.ts",
+    "./release/*": "./src/release/*.ts",
     "./settings": "./src/settings/index.ts",
     "./settings/*": "./src/settings/*.ts",
     "./codecs/*": "./src/codecs/*.ts"
