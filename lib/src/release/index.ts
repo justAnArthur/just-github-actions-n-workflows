@@ -1,6 +1,7 @@
 export { readCommitRange, readCommits, readPushCommits, type CommitRecord } from "./commits"
 export { detectUnitBumps, ownerOf, type UnitBumps } from "./detect"
 export { applyRelease, memberVersions, planUnitRelease, releaseTags, writeVersions, type PlannedRelease, type ReleaseReason } from "./plan"
-export { loadReleaseContext, planManual, planPrereleaseAfterStable, planPush, planStable, unitLastStable, unitsByNames, type ReleaseContext } from "./strategies"
+export { planCascade, rangeAdmits, readDependencies, rewriteRange, writeDependencyUpdates, type DependencyUpdate } from "./cascade"
+export { loadReleaseContext, withCascade, planManual, planPrereleaseAfterStable, planPush, planStable, unitLastStable, unitsByNames, type ReleaseContext } from "./strategies"
 export { buildUnits, manifestDir, unitOf, unitVersion, type LocatedManifest, type ReleaseUnit } from "./units"
 export { PUBLISH_WORKFLOWS, planPublishes, type PlannedPublish } from "./publish"

@@ -17,6 +17,8 @@ import {
   readPushCommits,
   unitLastStable,
   unitsByNames,
+  withCascade,
+  type DependencyUpdate,
   type PlannedRelease,
   type ReleaseUnit
 } from "@justanarthur/just-github-actions-n-workflows-lib/release"
@@ -63,17 +65,19 @@ const selectedUnits: ReleaseUnit[] =
     : ctx.units
 
 let plan: PlannedRelease[] = []
+let channel: string | undefined
 
 if (bumpToCalculatedStableEnv) {
   // --- strategy 1: stable from history ---
   log.group("bumping to calculated stable versions...")
   plan = await planStable(ctx, selectedUnits)
+  channel = "stable"
   log.groupEnd()
 } else if ((bumpTypeEnv || bumpStableOrCanary) && handleBumpManifestNamesEnv) {
   // --- strategy 2: manual dispatch ---
   log.group("bumping based on manual dispatch inputs...")
   const level = bumpTypeEnv ? (SEMVER as any)[bumpTypeEnv.toUpperCase()] : undefined
-  const channel = bumpStableOrCanary || undefined
+  channel = bumpStableOrCanary || undefined
   const lastStable = new Map<ReleaseUnit, string>()
   if (channel === "stable") {
     for (const unit of selectedUnits) {
@@ -91,7 +95,7 @@ if (bumpToCalculatedStableEnv) {
   // only push events carry commits; a caller started some other way bumps nothing
   const commits = await readPushCommits(githubEvent, ctx.rootDir)
   const branch = process.env.GITHUB_REF_NAME ?? ""
-  const channel = releaseChannelFor(ctx.settings, branch)
+  channel = releaseChannelFor(ctx.settings, branch)
   log.info(channel ? `${branch} releases on ${channel} (release.branches)` : `${branch}: channel of each manifest's version`)
 
   const pushed = planPush(ctx, commits, channel)
@@ -99,6 +103,11 @@ if (bumpToCalculatedStableEnv) {
   plan = pushed.plan
   log.groupEnd()
 }
+
+// dependents in the repo whose range no longer admits a new version follow at patch
+const cascaded = await withCascade(ctx, plan, channel)
+plan = cascaded.plan
+const dependencyUpdates: DependencyUpdate[] = cascaded.updates
 
 for (const p of plan) {
   const members = p.unit.group ? ` (group: ${p.unit.members.map((m) => m.name).join(", ")})` : ""
@@ -109,10 +118,12 @@ for (const p of plan) {
 
 const released = memberVersions(plan)
 log.info(`versions to apply: ${released.map(([m, v]) => `${m.name}@${v}`).join(", ") || "(none)"}`)
+for (const u of dependencyUpdates) log.info(`${u.manifest.name}: ${u.dependency} → ${u.range}`)
 
 // one commit, then one atomic push of every member's tag
 const tags = await applyRelease(plan, {
   dir,
+  dependencyUpdates,
   message: withCoAuthors(
     "chore[skip bump]: bumping stable release versions for " + released.map(([m]) => m.name).join(", "),
     [coAuthor]

@@ -9,6 +9,7 @@ import { calculateNextSemver, SEMVER } from "../version/calculate-semver"
 import { compareSemver } from "../version/compare-semver"
 import { parseSemver } from "../version/parse-semver"
 import { readCommitRange, type CommitRecord } from "./commits"
+import { planCascade, readDependencies, type DependencyUpdate } from "./cascade"
 import { detectUnitBumps } from "./detect"
 import { planUnitRelease, type PlannedRelease, type ReleaseReason } from "./plan"
 import { buildUnits, unitOf, type LocatedManifest, type ReleaseUnit } from "./units"
@@ -56,6 +57,25 @@ export function unitsByNames<M extends LocatedManifest>(ctx: ReleaseContext<M>, 
     for (const u of found) if (!out.includes(u)) out.push(u)
   }
   return out
+}
+
+// --- cascade: dependents whose range no longer admits a new version ---
+
+export async function withCascade<M extends LocatedManifest>(
+  ctx: ReleaseContext<M>,
+  plan: PlannedRelease<M>[],
+  channel: string | undefined
+): Promise<{ plan: PlannedRelease<M>[]; updates: DependencyUpdate<M>[] }> {
+  if (plan.length === 0) return { plan, updates: [] }
+  // a promotion keeps a cascaded unit above its last stable release, like any other
+  const lastStable = new Map<ReleaseUnit<M>, string>()
+  if (channel === "stable") {
+    for (const unit of ctx.units) {
+      const found = await unitLastStable(unit, ctx.rootDir)
+      if (found.version) lastStable.set(unit, found.version)
+    }
+  }
+  return planCascade(plan, ctx.units, await readDependencies(ctx.manifests), channel, lastStable)
 }
 
 // --- push: the pushed commits decide ---

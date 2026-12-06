@@ -1,7 +1,8 @@
 import * as fs from "node:fs/promises"
 import * as path from "node:path"
 
-import { registerAdapter, type Manifest, type ManifestAdapter } from "../registry"
+import { registerAdapter, type Manifest, type ManifestAdapter, type ManifestDependency } from "../registry"
+import { listCargoDependencies, setCargoDependencyRange } from "./cargo-dependencies"
 import { DEFAULT_EXCLUDE } from "../discovery"
 
 type CargoModule = {
@@ -212,6 +213,14 @@ const cargoAdapter: ManifestAdapter = {
 
     const header = mod.kind === "crate" ? "[package]" : "[workspace.package]"
     return replaceTableVersion(fileContent, header, version)
+  },
+
+  listDependencies(fileContent: string): ManifestDependency[] {
+    return listCargoDependencies(Bun.TOML.parse(fileContent))
+  },
+
+  setDependencyRange(fileContent: string, name: string, range: string): string {
+    return setCargoDependencyRange(fileContent, Bun.TOML.parse(fileContent), name, range)
   },
 
   async updateRelatedFiles(manifestPath: string, version: string): Promise<void> {

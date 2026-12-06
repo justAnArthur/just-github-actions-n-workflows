@@ -14,6 +14,14 @@ export type Manifest = {
   gitCommitScopeRelatedNames?: string[];
 };
 
+// a dependency on another package, as the manifest declares it
+export type ManifestDependency = {
+  /** the depended-on package's name (cargo: its package name, after a rename) */
+  name: string;
+  /** the version range as written: "^1.2.0", "workspace:^1.2.0", cargo "0.1" */
+  range: string;
+}
+
 export type ManifestAdapter = {
   fileName: string;
   /**
@@ -22,6 +30,10 @@ export type ManifestAdapter = {
    */
   parseManifest(fileContent: string, filePath?: string): Manifest | null | Promise<Manifest | null>;
   setManifestVersion(fileContent: string, version: string): string | Promise<string>;
+  /** the dependencies with a version range, for cascading releases inside the repo */
+  listDependencies?(fileContent: string): ManifestDependency[];
+  /** rewrites the range of every declaration of dependency `name` */
+  setDependencyRange?(fileContent: string, name: string, range: string): string;
   /** called after the manifest file was rewritten (lock files etc.) */
   updateRelatedFiles?(manifestPath: string, version: string): Promise<void>;
 };
