@@ -1,8 +1,9 @@
 import { commitAndPush } from "../git/commit-n-push"
-import { tagAndPushAll, type TagSpec } from "../git/tag-n-push"
+import { commitTagAndPushAtomic, type TagSpec } from "../git/tag-n-push"
 import { updateManifest } from "../manifests/discovery"
 import { calculateNextSemver } from "../version/calculate-semver"
 import { writeDependencyUpdates, type DependencyUpdate } from "./cascade"
+import { releaseSubmodules, strandedReport } from "./submodules"
 import { unitVersion, type LocatedManifest, type ReleaseUnit } from "./units"
 
 export type ReleaseReason = "scope" | "path" | "cascade" | "manual" | "stable"
@@ -45,17 +46,30 @@ export async function writeVersions(plan: PlannedRelease[]): Promise<void> {
   }
 }
 
-// writes every member's version, commits and pushes them, then pushes all tags at once
+export class StrandedReleaseError extends Error {}
+
+// writes every member's version; members in a git submodule are committed, tagged and
+// pushed there first. then one bump commit (with the moved gitlinks) and every tag go out
+// in one atomic push. when that push fails after a submodule push, the error says what
+// was left on the submodule remotes (StrandedReleaseError); nothing is deleted there.
 export async function applyRelease(
   plan: PlannedRelease[],
-  opts: { dir: string; message: string; remote?: string; tag?: boolean; dependencyUpdates?: DependencyUpdate[] }
+  opts: { dir: string; message: string; remote?: string; tag?: boolean; dependencyUpdates?: DependencyUpdate[]; rootDir?: string }
 ): Promise<TagSpec[]> {
   if (plan.length === 0) return []
   await writeVersions(plan)
   await writeDependencyUpdates(opts.dependencyUpdates ?? [])
-  await commitAndPush(opts.dir, opts.message)
-  if (opts.tag === false) return []
+  const submodules = opts.tag === false ? [] : await releaseSubmodules(plan, opts.rootDir ?? opts.dir, opts.message)
+  if (opts.tag === false) {
+    await commitAndPush(opts.dir, opts.message)
+    return []
+  }
   const tags = releaseTags(plan)
-  await tagAndPushAll(tags, opts.remote)
+  try {
+    await commitTagAndPushAtomic(opts.dir, opts.message, tags, opts.remote)
+  } catch (err) {
+    if (submodules.some((s) => !s.reused)) throw new StrandedReleaseError(strandedReport(submodules, err))
+    throw err
+  }
   return tags
 }
