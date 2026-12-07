@@ -21,7 +21,8 @@ function parseLog(stdout: string): CommitRecord[] {
     })
 }
 
-const FORMAT = `--format=${RS}%H${NUL}%B${NUL}`
+// git writes the separators itself: spawn refuses arguments with NUL bytes
+const FORMAT = "--format=%x1e%H%x00%B%x00"
 
 // the commits of `range` (e.g. "<sha>..HEAD", or "HEAD" for all history), newest first
 export async function readCommitRange(range: string, cwd?: string): Promise<CommitRecord[]> {
