@@ -151,6 +151,11 @@ export async function enrichWorkflows(workflows: WorkflowEntry[], gitRef: string
   return enriched
 }
 
+function apiFailure(what: string, res: Response): Error {
+  const hint = res.status === 403 || res.status === 429 ? " — set GITHUB_TOKEN to raise the API rate limit" : ""
+  return new Error(`failed to resolve ${what} (${res.status})${hint}`)
+}
+
 export async function resolveRefSha(ref: string): Promise<string> {
   if (/^[0-9a-f]{40}$/i.test(ref)) return ref
 
@@ -163,24 +168,23 @@ export async function resolveRefSha(ref: string): Promise<string> {
     if (tagData.object?.type === "tag") {
       const derefUrl = `${API_BASE}/git/tags/${tagData.object.sha}`
       const derefRes = await fetch(derefUrl, { headers: authHeaders() })
-      if (derefRes.ok) {
-        const derefData: any = await derefRes.json()
-        return derefData.object?.sha ?? tagData.object.sha
-      }
+      if (!derefRes.ok) throw apiFailure(`tag ${ref} in ${REPO}`, derefRes)
+      const derefData: any = await derefRes.json()
+      return derefData.object.sha
     }
 
-    return tagData.object?.sha ?? ref
+    return tagData.object.sha
   }
+
+  if (tagRes.status !== 404) throw apiFailure(`${ref} in ${REPO}`, tagRes)
 
   const commitUrl = `${API_BASE}/commits/${encodeURIComponent(ref)}`
   const commitRes = await fetch(commitUrl, { headers: authHeaders() })
 
-  if (commitRes.ok) {
-    const commitData: any = await commitRes.json()
-    return commitData.sha ?? ref
-  }
+  if (!commitRes.ok) throw apiFailure(`${ref} in ${REPO}`, commitRes)
 
-  return ref
+  const commitData: any = await commitRes.json()
+  return commitData.sha
 }
 
 export const SETTINGS_FILENAME = ".justactions.yml"

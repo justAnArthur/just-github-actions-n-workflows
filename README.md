@@ -464,6 +464,8 @@ just-github-actions-n-workflows status --cwd /path/to/target-repo
 
 shows which workflows are up to date and which can be updated. resolves `.github/workflows/.toolkit-lock.json` and `.github/AGENTS.md` relative to `--cwd` (or `process.cwd()` if not set), so you can run it from any directory as long as you point `--cwd` at the repo root.
 
+for CI, `status --check` exits 1 unless every installed workflow is exactly what `init` would write at the locked ref and every `uses: justAnArthur/just-github-actions-n-workflows/...@<ref>` in `.github/workflows/*.yml|yaml` (installed or hand-written) is pinned to that ref's resolved sha. a missing or empty lock file fails too. it calls the GitHub API, so set `GITHUB_TOKEN` in the job's env to stay inside the rate limit; a failed lookup fails the check.
+
 ## settings file
 
 create a `.justactions.yml` in your repo root to configure deploy targets and module overrides. the `init` command scaffolds this file automatically. only needed if you use one of the deploy workflows (`deploy-docker-compose.yml`, `deploy.yml`, `deploy-on-release.yml`, `preview.yml`, `preview-cleanup.yml`).
