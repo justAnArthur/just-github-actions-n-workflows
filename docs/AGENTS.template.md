@@ -234,8 +234,7 @@ If you can't run the CLI for some reason (e.g. CI), re-curl the workflow files m
 | need | where to put it |
 |------|-----------------|
 | publish to a different npm registry (`npm.pkg.github.com`, private registry, etc.) | `publishConfig.registry` in the package's `package.json`. `npm.pkg.github.com` uses `GITHUB_TOKEN`, any other registry the `NPM_TOKEN` secret |
-| the package's access (`public` / `restricted`) | `publishConfig.access` (default `public` on npmjs, `restricted` elsewhere) |
-| publish to a non-default dist-tag (`next`, `beta`, …) | `publishConfig.tag` in the package's `package.json` |
+| the package's access (`public` / `restricted`) | `publishConfig.access` (default `public` on npmjs; on another registry the registry's own default) |
 | extra pre-publish steps (codegen, asset build) | the `Build` step in `publish-npm-on-tag.yml` runs `bun run build` when the package has a `build` script and fails the run if it fails — add a `build` script to `package.json`. don't insert new steps into the workflow |
 | bump logic / tag format / which deploy targets fire | `properties` in `package.json` (`gitCommitScopeRelatedNames`, `deployTargets`, `dockerfilePath`, `vercelProjectId`) |
 | deploy config (ssh target, compose profiles, Dokploy compose, release channel, previews) | `.justactions.yml` at the repo root |
@@ -252,12 +251,12 @@ The relevant publish step in `publish-npm-on-tag.yml` is:
     NODE_AUTH_TOKEN: ${{ steps.registry.outputs.github == 'true' && github.token || secrets.NPM_TOKEN }}
   run: |
     bun pm pack --destination "$out"        # workspace: and catalog: resolved
-    npm publish "$out"/*.tgz --registry "$REGISTRY" --access "$ACCESS" --tag "$NPM_TAG" [--provenance]
+    npm publish "$out"/*.tgz --registry "$REGISTRY" --tag "$NPM_TAG" [--access "$ACCESS"] [--provenance]
 ```
 
-`bun pm pack` builds the tarball, `npm publish` uploads it from the package directory to the package's `publishConfig.registry` (`--provenance` only to npmjs from a public repository; the workflow has `id-token: write`). A version already on the registry is skipped with a log line. **That is the supported override surface.**
+`bun pm pack` builds the tarball, `npm publish` uploads it from the package directory to the package's `publishConfig.registry` (`--provenance` only to npmjs from a public repository; the workflow has `id-token: write`). A version already on the registry is skipped with a log line. The dist-tag is the release tag's channel (`latest` or the prerelease id), never `publishConfig.tag`. bun's version is the root `package.json`'s `packageManager`; without it bun falls back to the latest. **That is the supported override surface.**
 
-**Breaking** (the release that added `publishConfig.registry` support): the job needs `packages: write`, so a `workflow_call` caller must grant it. The dual-registry copy (`publish-gh-packages.yml` plus a `.npmrc` step) is removed: delete it and set `publishConfig.registry`. `NPM_TOKEN` is optional (only for registries other than `npm.pkg.github.com`; a run without it fails naming it). A failing `build` script now fails the run, and a `workspace:` dependency with no sibling package fails the pin step.
+**Breaking:** `workflow_call` callers must grant `packages: write`, and the `publish-gh-packages.yml` dual-registry copy is gone; set `publishConfig.registry` instead.
 
 Things you must NOT do, even if they look like the right call:
 

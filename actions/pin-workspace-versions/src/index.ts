@@ -12,14 +12,14 @@
 // dependency ranges deterministic and registry-resolvable.
 //
 // `workspace:<target>@<range>` (an alias) becomes `npm:<target>@<version>`. a
-// workspace dependency with no sibling fails the run: publishing it unresolved
+// workspace dependency with no versioned sibling fails the run (devDependencies are left alone): publishing it unresolved
 // would break every install.
 // ---
 
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { findManifests } from "@justanarthur/just-github-actions-n-workflows-lib/manifests"
-import { pinWorkspaceDeps } from "./pinWorkspaceDeps"
+import { indexWorkspace, pinWorkspaceDeps, type WorkspaceIndex } from "./pinWorkspaceDeps"
 import { getEnv, getRequiredEnv, log } from "@justanarthur/just-github-actions-n-workflows-lib/github"
 
 log.group("pin-workspace-versions")
@@ -28,13 +28,16 @@ const dir = getRequiredEnv("PKG_DIR")
 const root = getEnv("GITHUB_WORKSPACE", process.cwd())
 const pkgPath = join(dir, "package.json")
 
-// build a name → version map of every workspace package in the repo
 const manifests = await findManifests(root)
-const versions = new Map<string, string>()
-for (const m of manifests) {
-  if (m.name) versions.set(m.name, m.version)
+let index: WorkspaceIndex
+try {
+  index = indexWorkspace(manifests)
+} catch (err) {
+  log.error(err instanceof Error ? err.message : String(err))
+  log.groupEnd()
+  process.exit(1)
 }
-log.info(`discovered ${versions.size} workspace package(s)`)
+log.info(`discovered ${index.versions.size} versioned workspace package(s)`)
 
 let pkg: any
 try {
@@ -47,7 +50,7 @@ try {
 
 let rewrites: string[]
 try {
-  rewrites = pinWorkspaceDeps(pkg, versions)
+  rewrites = pinWorkspaceDeps(pkg, index)
 } catch (err) {
   log.error(err instanceof Error ? err.message : String(err))
   log.groupEnd()

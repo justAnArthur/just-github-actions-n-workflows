@@ -9,9 +9,11 @@
 # here or a private one.
 #
 # the registry is the package's own `publishConfig.registry` (default
-# https://registry.npmjs.org), and `--access` is its `publishConfig.access` (default
-# `public` on npmjs, `restricted` elsewhere). npm.pkg.github.com authenticates with the
-# job's GITHUB_TOKEN; any other registry with the NPM_TOKEN secret.
+# https://registry.npmjs.org). `--access` is its `publishConfig.access`, else `public` on
+# npmjs; on another registry it is left out and the registry's own default applies. the
+# dist-tag is always the release tag's channel (`latest`, or the prerelease id such as
+# `canary`). npm.pkg.github.com authenticates with the job's GITHUB_TOKEN; any other
+# registry with the NPM_TOKEN secret.
 #
 # a public repository publishing to npmjs uses npm provenance (`npm publish
 # --provenance`, which needs `id-token: write`); a private repository or another
@@ -21,7 +23,7 @@
 #
 # the package is built with `bun run build` when its package.json has a `build` script,
 # and a failing build fails the run. bun's version is the `packageManager` field of the
-# root package.json, else the latest.
+# root package.json; without one bun falls back to the latest version.
 #
 # the GitHub release is created here unless the tag also deploys a docker image: then
 # publish-docker-on-tag.yml owns it.
@@ -212,15 +214,15 @@ jobs:
         run: |
           set -euo pipefail
           read -r registry access < <(bun -e '
-            const pkg = require("./package.json")
-            const cfg = pkg.publishConfig ?? {}
+            const cfg = require("./package.json").publishConfig ?? {}
             console.log(`${cfg.registry ?? "https://registry.npmjs.org"} ${cfg.access ?? "-"}`)
           ')
           registry="${registry%/}"
           npmjs=false; [[ "$registry" == "https://registry.npmjs.org" ]] && npmjs=true
           github=false; [[ "$registry" == "https://npm.pkg.github.com" ]] && github=true
+          # npmjs defaults to public here; any other registry applies its own default
           if [[ "$access" == "-" ]]; then
-            if [[ "$npmjs" == "true" ]]; then access=public; else access=restricted; fi
+            if [[ "$npmjs" == "true" ]]; then access=public; else access=""; fi
           fi
           scope="$(bun -e 'const n = require("./package.json").name; console.log(n.startsWith("@") ? n.split("/")[0] : "")')"
           {
@@ -230,7 +232,7 @@ jobs:
             echo "github=$github"
             echo "scope=$scope"
           } >> "$GITHUB_OUTPUT"
-          echo "publishing to $registry (access $access)"
+          echo "publishing to $registry (access ${access:-the registry's default})"
 
       # provenance needs npmjs and a public source repository: npm rejects it for a private one
       - name: Check provenance
@@ -288,7 +290,13 @@ jobs:
             echo "::error::set the NPM_TOKEN secret: $REGISTRY needs a token with write access (on npmjs.com, a granular access token with bypass 2FA)"; exit 1
           fi
           if [[ "$DRY_RUN" != "true" ]]; then
-            existing="$(npm view "$PKG_NAME@$PKG_VERSION" version --registry "$REGISTRY" 2>/dev/null || true)"
+            # empty output or E404 means unpublished; any other failure is npm's to explain
+            if ! existing="$(npm view "$PKG_NAME@$PKG_VERSION" version --registry "$REGISTRY" 2>&1)"; then
+              if ! grep -q "E404" <<<"$existing"; then
+                echo "::error::could not check whether $PKG_NAME@$PKG_VERSION is on $REGISTRY: $existing"; exit 1
+              fi
+              existing=""
+            fi
             if [[ -n "$existing" ]]; then
               echo "$PKG_NAME@$PKG_VERSION is already published to $REGISTRY, skipping the publish"
               exit 0
@@ -298,7 +306,8 @@ jobs:
           rm -rf "$out" && mkdir -p "$out"
           bun pm pack --destination "$out"
           tarballs=("$out"/*.tgz)
-          args=("${tarballs[0]}" --registry "$REGISTRY" --access "$ACCESS" --tag "$NPM_TAG")
+          args=("${tarballs[0]}" --registry "$REGISTRY" --tag "$NPM_TAG")
+          [[ -n "$ACCESS" ]] && args+=(--access "$ACCESS")
           [[ "$PROVENANCE" == "true" ]] && args+=(--provenance)
           [[ "$DRY_RUN" == "true" ]] && args+=(--dry-run)
           log="$RUNNER_TEMP/npm-publish.log"

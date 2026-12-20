@@ -74,8 +74,8 @@ the workflows are immutable after install — local edits are overwritten by `up
 
 | need | where to put it |
 |------|-----------------|
-| publish to a specific npm registry (e.g. `npm.pkg.github.com`, a private registry), its access, a tag like `next` | `publishConfig.registry`, `publishConfig.access`, `publishConfig.tag` in the package's `package.json`. `npm.pkg.github.com` authenticates with `GITHUB_TOKEN`, any other registry with the `NPM_TOKEN` secret. access defaults to `public` on npmjs and `restricted` elsewhere |
-| pre-publish steps (build, generate assets, etc.) | the `Build` step in `publish-npm-on-tag.yml` runs `bun run build` when the package has a `build` script, and fails the run if it fails — add a `build` script to `package.json`, no workflow edit needed. bun's version is the root `package.json`'s `packageManager` (else the latest) |
+| publish to a specific npm registry (e.g. `npm.pkg.github.com`, a private registry), or its access | `publishConfig.registry` and `publishConfig.access` in the package's `package.json`. `npm.pkg.github.com` authenticates with `GITHUB_TOKEN`, any other registry with the `NPM_TOKEN` secret. `--access` is `publishConfig.access`, else `public` on npmjs and left to the registry's default elsewhere. the dist-tag is the release tag's channel (`latest`, or the prerelease id), not `publishConfig.tag` |
+| pre-publish steps (build, generate assets, etc.) | the `Build` step in `publish-npm-on-tag.yml` runs `bun run build` when the package has a `build` script, and fails the run if it fails — add a `build` script to `package.json`, no workflow edit needed. bun's version is the root `package.json`'s `packageManager`; without it bun falls back to the latest version |
 | bump logic / tag format | `properties` in the package's `package.json` (`gitCommitScopeRelatedNames`, `deployTargets`, `dockerfilePath`, `vercelProjectId`) |
 | which vercel projects a tag deploys to, per channel (`beta`, `stable`, …) | `vercel.targets` in `.justactions.yml` |
 | deploy config (ssh target, compose profiles, Dokploy compose, release channel, previews) | `.justactions.yml` at the repo root |
@@ -94,19 +94,14 @@ the `publish-npm-on-tag.yml` step that runs the actual publish is:
   run: |
     npm view "$PKG_NAME@$PKG_VERSION" ...   # already published: skip
     bun pm pack --destination "$out"        # workspace: and catalog: resolved
-    npm publish "$out"/*.tgz --registry "$REGISTRY" --access "$ACCESS" --tag "$NPM_TAG" [--provenance]
+    npm publish "$out"/*.tgz --registry "$REGISTRY" --tag "$NPM_TAG" [--access "$ACCESS"] [--provenance]
 ```
 
-`$REGISTRY` and `$ACCESS` are the package's `publishConfig.registry` and `publishConfig.access`. **that is the supported override surface.** do not introduce a workflow that swaps `.npmrc` at runtime, hard-codes a second registry, or removes the bundled release step — every one of those becomes unmergeable the next time `update` runs.
+`$REGISTRY` and `$ACCESS` are the package's `publishConfig.registry` and `publishConfig.access` (`--access` is left out on a non-npmjs registry without one). **that is the supported override surface.** do not introduce a workflow that swaps `.npmrc` at runtime, hard-codes a second registry, or removes the bundled release step — every one of those becomes unmergeable the next time `update` runs.
 
 the GitHub release is created by this workflow only when the tag has no `docker` deploy target; for a tag that also deploys an image, `publish-docker-on-tag.yml` creates it.
 
-**breaking** (the release that added `publishConfig.registry` support):
-
-- the job needs `packages: write`. a repository that calls `publish-npm-on-tag.yml` as a reusable workflow (`workflow_call`) must grant `packages: write` next to `contents: write` and `id-token: write`.
-- the dual-registry recipe (a copy of the workflow named `publish-gh-packages.yml` plus a `.npmrc` step) is removed. delete the copy and set `publishConfig.registry` in the package instead.
-- `NPM_TOKEN` is an optional `workflow_call` secret now: it is only needed for a registry other than `npm.pkg.github.com`, and a run without it fails naming it.
-- a `build` script that fails fails the run; it was ignored before. `workspace:<target>@<range>` aliases are pinned to `npm:<target>@<version>`, and a `workspace:` dependency with no sibling package fails the run.
+**breaking:** `workflow_call` callers must grant `packages: write`, and the `publish-gh-packages.yml` dual-registry copy is gone; set `publishConfig.registry` instead.
 
 ### if the user wants their own repo's AI agents to know about this toolkit
 

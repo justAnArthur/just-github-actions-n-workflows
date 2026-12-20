@@ -80,15 +80,20 @@ describe("publish workflows decide the skip before fetching", () => {
     expect(registry.run).toContain("cfg.registry")
     expect(registry.run).toContain("cfg.access")
     expect(registry.run).toContain("https://npm.pkg.github.com")
-    expect(registry.run).toMatch(/npmjs.*then access=public.*else access=restricted/s)
+    expect(registry.run).toMatch(/npmjs.*then access=public; else access=""/s)
 
     const node = npmStep((s: any) => s.uses?.startsWith("actions/setup-node@"))
     expect(node.with["registry-url"]).toBe("${{ steps.registry.outputs.url }}")
 
     const publish = npmStep("Publish to npm")
     expect(publish.env.NODE_AUTH_TOKEN).toBe("${{ steps.registry.outputs.github == 'true' && github.token || secrets.NPM_TOKEN }}")
-    expect(publish.run).toContain('--registry "$REGISTRY" --access "$ACCESS"')
+    // --access only when there is one: publishConfig's, or npmjs's public
+    expect(publish.run).toContain('[[ -n "$ACCESS" ]] && args+=(--access "$ACCESS")')
     expect(publish.run).not.toContain("--access public")
+    expect(publish.run).toContain('--tag "$NPM_TAG"')
+    // the already-published check fails on anything but an empty answer or E404
+    expect(publish.run).toContain('grep -q "E404"')
+    expect(publish.run).not.toMatch(/npm view[^\n]*\|\| true/)
     // a missing token names the secret; an already-published version is skipped with a log line
     expect(publish.run).toContain("set the NPM_TOKEN secret")
     expect(publish.run).toContain('npm view "$PKG_NAME@$PKG_VERSION"')

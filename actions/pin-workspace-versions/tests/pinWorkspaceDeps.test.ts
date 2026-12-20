@@ -1,14 +1,17 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { describe, expect, test } from "bun:test"
-import { pinWorkspaceDeps } from "../src/pinWorkspaceDeps"
+import { indexWorkspace, pinWorkspaceDeps } from "../src/pinWorkspaceDeps"
 
-const versions = new Map([
-  ["@org/lib", "1.2.3"],
-  ["@org/other", "0.4.0-canary.1"]
+const index = indexWorkspace([
+  { name: "@org/lib", version: "1.2.3" },
+  { name: "@org/other", version: "0.4.0-canary.1" },
+  { name: "@org/unversioned" }
 ])
 
 const pin = (deps: Record<string, string>) => {
   const pkg = { dependencies: { ...deps } }
-  const rewrites = pinWorkspaceDeps(pkg, versions)
+  const rewrites = pinWorkspaceDeps(pkg, index)
   return { deps: pkg.dependencies, rewrites }
 }
 
@@ -40,18 +43,18 @@ describe("pinWorkspaceDeps", () => {
   })
 
   test("an unscoped alias target works", () => {
-    const pkg = { devDependencies: { x: "workspace:plain@*" } }
-    pinWorkspaceDeps(pkg, new Map([["plain", "2.0.0"]]))
-    expect(pkg.devDependencies.x).toBe("npm:plain@2.0.0")
+    const pkg = { dependencies: { x: "workspace:plain@*" } }
+    pinWorkspaceDeps(pkg, indexWorkspace([{ name: "plain", version: "2.0.0" }]))
+    expect(pkg.dependencies.x).toBe("npm:plain@2.0.0")
   })
 
   test("covers every dependency field", () => {
     const pkg = {
-      devDependencies: { "@org/lib": "workspace:*" },
+      dependencies: { "@org/lib": "workspace:*" },
       peerDependencies: { "@org/lib": "workspace:^" },
       optionalDependencies: { "@org/lib": "workspace:~" }
     }
-    expect(pinWorkspaceDeps(pkg, versions)).toHaveLength(3)
+    expect(pinWorkspaceDeps(pkg, index)).toHaveLength(3)
     expect(pkg.peerDependencies["@org/lib"]).toBe("^1.2.3")
   })
 
@@ -60,7 +63,41 @@ describe("pinWorkspaceDeps", () => {
     expect(() => pin({ alias: "workspace:@org/missing@*" })).toThrow("@org/missing")
   })
 
+  test("devDependencies are left as written, even an unresolvable one", () => {
+    const pkg = { devDependencies: { "@org/lib": "workspace:*", "@org/missing": "workspace:*" } }
+    expect(pinWorkspaceDeps(pkg, index)).toEqual([])
+    expect(pkg.devDependencies).toEqual({ "@org/lib": "workspace:*", "@org/missing": "workspace:*" })
+  })
+
+  test("a sibling with no version fails saying so, not 'not found'", () => {
+    expect(() => pin({ "@org/unversioned": "workspace:*" })).toThrow("@org/unversioned has no version")
+    expect(() => pin({ a: "workspace:@org/unversioned@^" })).toThrow("@org/unversioned has no version")
+  })
+
   test("nothing to rewrite leaves the manifest alone", () => {
     expect(pin({ a: "^1.0.0" })).toEqual({ deps: { a: "^1.0.0" }, rewrites: [] })
   })
+})
+
+describe("indexWorkspace", () => {
+  test("indexes versioned packages only, so an unversioned twin doesn't clash", () => {
+    const { versions, unversioned } = indexWorkspace([
+      { name: "a", version: "1.0.0" },
+      { name: "b" },
+      { version: "9.9.9" }
+    ])
+    expect([...versions]).toEqual([["a", "1.0.0"]])
+    expect([...unversioned]).toEqual(["b"])
+    expect(() => indexWorkspace([{ name: "a", version: "1.0.0" }, { name: "a" }])).not.toThrow()
+  })
+
+  test("a name shared by two versioned packages fails", () => {
+    expect(() => indexWorkspace([{ name: "a", version: "1.0.0" }, { name: "a", version: "2.0.0" }])).toThrow("named a")
+  })
+})
+
+test("the action's setup-bun uses the workspace's pinned bun", () => {
+  const action = Bun.YAML.parse(readFileSync(join(import.meta.dir, "../action.yml"), "utf-8")) as any
+  const bun = action.runs.steps.find((s: any) => s.uses?.startsWith("oven-sh/setup-bun@"))
+  expect(bun.with["bun-version-file"]).toBe("${{ github.workspace }}/package.json")
 })
