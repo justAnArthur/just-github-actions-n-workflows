@@ -192,6 +192,15 @@ jobs:
         with:
           bun-version-file: package.json
 
+      # node 24 for the package's own build (scripts run on `node`) and for npm; no
+      # registry-url here: its .npmrc would steer bun install's scopes before any token
+      # exists. The publish step writes its own auth.
+      - name: Setup Node
+        if: steps.go.outputs.publish == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
       - name: Install dependencies
         if: steps.go.outputs.publish == 'true'
         run: bun install --frozen-lockfile
@@ -263,15 +272,6 @@ jobs:
             echo "::notice::private repository: publishing without npm provenance (provenance needs a public source repository)"
           fi
 
-      # npm reads the token from the .npmrc this writes (//<registry host>/:_authToken)
-      - name: Setup Node
-        if: steps.go.outputs.publish == 'true'
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          registry-url: ${{ steps.registry.outputs.url }}
-          scope: ${{ steps.registry.outputs.scope }}
-
       # bun packs (workspace: and catalog: resolved), npm uploads the tarball: npm in CI
       # never waits for a browser login, unlike bun publish
       - name: Publish to npm
@@ -291,6 +291,9 @@ jobs:
           if [[ -z "$NODE_AUTH_TOKEN" && "$DRY_RUN" != "true" ]]; then
             echo "::error::set the NPM_TOKEN secret: $REGISTRY needs a token with write access (on npmjs.com, a granular access token with bypass 2FA)"; exit 1
           fi
+          # npm's auth for this registry only, in a userconfig of its own
+          export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/publish.npmrc"
+          echo "//${REGISTRY#*://}/:_authToken=\${NODE_AUTH_TOKEN}" > "$NPM_CONFIG_USERCONFIG"
           if [[ "$DRY_RUN" != "true" ]]; then
             # empty output or E404 means unpublished; any other failure is npm's to explain
             if ! existing="$(npm view "$PKG_NAME@$PKG_VERSION" version --registry "$REGISTRY" 2>&1)"; then
