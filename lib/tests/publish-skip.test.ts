@@ -92,6 +92,7 @@ describe("publish workflows decide the skip before fetching", () => {
     const publish = npmStep("Publish to npm")
     // the token reaches npm through a userconfig of the publish step's own
     expect(publish.run).toContain('export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/publish.npmrc"')
+    expect(publish.run).toContain('echo "//${REGISTRY#*://}/:_authToken=\\${NODE_AUTH_TOKEN}" > "$NPM_CONFIG_USERCONFIG"')
     expect(publish.run.indexOf("NPM_CONFIG_USERCONFIG")).toBeLessThan(publish.run.indexOf("npm view"))
     expect(publish.env.NODE_AUTH_TOKEN).toBe("${{ steps.registry.outputs.github == 'true' && github.token || secrets.NPM_TOKEN }}")
     // --access only when there is one: publishConfig's, or npmjs's public
