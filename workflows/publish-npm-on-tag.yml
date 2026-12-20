@@ -1,6 +1,6 @@
 # publish-npm-on-tag.yml
 # ---
-# publishes a package to npm and creates a github release when a
+# publishes a package to an npm registry and creates a github release when a
 # version tag is pushed (e.g. "my-package@1.2.3").
 #
 # it runs for every release tag and skips, with a log line, a tag that isn't an
@@ -8,10 +8,23 @@
 # capability spec), or, for a legacy tag without annotation, one with no package.json
 # here or a private one.
 #
-# a public repository publishes with npm provenance (`npm publish --provenance`,
-# which needs `id-token: write`); a private one can't have provenance, so it
-# publishes without it and says so in the log. dry_run (workflow_dispatch)
+# the registry is the package's own `publishConfig.registry` (default
+# https://registry.npmjs.org), and `--access` is its `publishConfig.access` (default
+# `public` on npmjs, `restricted` elsewhere). npm.pkg.github.com authenticates with the
+# job's GITHUB_TOKEN; any other registry with the NPM_TOKEN secret.
+#
+# a public repository publishing to npmjs uses npm provenance (`npm publish
+# --provenance`, which needs `id-token: write`); a private repository or another
+# registry publishes without it and says so in the log. a version that is already on the
+# registry is skipped with a log line, so a rerun is safe. dry_run (workflow_dispatch)
 # packs and checks the package, publishes nothing and creates no release.
+#
+# the package is built with `bun run build` when its package.json has a `build` script,
+# and a failing build fails the run. bun's version is the `packageManager` field of the
+# root package.json, else the latest.
+#
+# the GitHub release is created here unless the tag also deploys a docker image: then
+# publish-docker-on-tag.yml owns it.
 #
 # copy this file into your repo's `.github/workflows/` and adjust
 # the `push.tags` pattern to match your package naming convention.
@@ -26,17 +39,19 @@
 #       secrets:
 #         NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 #
-#   a caller must grant `id-token: write` (with `contents: write`) for provenance.
+#   a caller must grant `contents: write`, `packages: write` (GitHub Packages) and
+#   `id-token: write` (provenance).
 #
 # the package is packed by bun (which resolves workspace: and catalog: versions)
 # and uploaded with `npm publish <tarball>`, which never waits for a browser login:
 # a token that needs a one-time password fails at once with what to create instead.
 #
-# required secrets:
-#   NPM_TOKEN — an npm granular access token with read and write on the packages
-#               (or their scope) and "bypass two-factor authentication" enabled.
-#               a token without it (or an account that requires 2FA for writes
-#               without a bypass) can't publish from CI.
+# secrets:
+#   NPM_TOKEN — required for every registry except npm.pkg.github.com (a missing one
+#               fails the run naming it). an npm granular access token with read and
+#               write on the packages (or their scope) and "bypass two-factor
+#               authentication" enabled. a token without it (or an account that
+#               requires 2FA for writes without a bypass) can't publish from CI.
 # ---
 
 name: publish-npm-on-tag
@@ -68,11 +83,13 @@ on:
         default: false
     secrets:
       NPM_TOKEN:
-        description: "npm registry publish token"
-        required: true
+        description: "npm registry publish token; not needed for npm.pkg.github.com"
+        required: false
 
 permissions:
   contents: write
+  # npm.pkg.github.com: the job's GITHUB_TOKEN publishes there
+  packages: write
   # npm provenance: the OIDC token that signs where the package was built
   id-token: write
 
@@ -88,6 +105,7 @@ jobs:
       is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
       has_annotation: ${{ steps.meta.outputs.has_annotation }}
       publish_npm: ${{ steps.meta.outputs.publish_npm }}
+      publish_docker: ${{ steps.meta.outputs.publish_docker }}
     steps:
       # the tag's annotation (its deploy targets) decides; resolve-tag-meta fetches the
       # annotated tag with these credentials when the checkout lacks it
@@ -158,14 +176,27 @@ jobs:
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Setup Bun
+        if: steps.go.outputs.publish == 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
       - name: Install dependencies
         if: steps.go.outputs.publish == 'true'
         run: bun install --frozen-lockfile
 
+      # a package without a build script has nothing to build; one with a script that
+      # fails stops the run
       - name: Build (if build script exists)
         if: steps.go.outputs.publish == 'true'
         working-directory: ${{ steps.pkg.outputs.dir }}
-        run: bun run --silent build 2>/dev/null || echo "no build script, skipping"
+        run: |
+          if bun -e 'process.exit(require("./package.json").scripts?.build ? 0 : 1)'; then
+            bun run build
+          else
+            echo "no build script, nothing to build"
+          fi
 
       - name: Pin workspace dependency versions
         if: steps.go.outputs.publish == 'true'
@@ -173,14 +204,49 @@ jobs:
         with:
           dir: ${{ steps.pkg.outputs.dir }}
 
-      # provenance needs a public source repository: npm rejects it for a private one
+      # the package's own publishConfig picks the registry and the access
+      - name: Resolve registry
+        if: steps.go.outputs.publish == 'true'
+        id: registry
+        working-directory: ${{ steps.pkg.outputs.dir }}
+        run: |
+          set -euo pipefail
+          read -r registry access < <(bun -e '
+            const pkg = require("./package.json")
+            const cfg = pkg.publishConfig ?? {}
+            console.log(`${cfg.registry ?? "https://registry.npmjs.org"} ${cfg.access ?? "-"}`)
+          ')
+          registry="${registry%/}"
+          npmjs=false; [[ "$registry" == "https://registry.npmjs.org" ]] && npmjs=true
+          github=false; [[ "$registry" == "https://npm.pkg.github.com" ]] && github=true
+          if [[ "$access" == "-" ]]; then
+            if [[ "$npmjs" == "true" ]]; then access=public; else access=restricted; fi
+          fi
+          scope="$(bun -e 'const n = require("./package.json").name; console.log(n.startsWith("@") ? n.split("/")[0] : "")')"
+          {
+            echo "url=$registry"
+            echo "access=$access"
+            echo "npmjs=$npmjs"
+            echo "github=$github"
+            echo "scope=$scope"
+          } >> "$GITHUB_OUTPUT"
+          echo "publishing to $registry (access $access)"
+
+      # provenance needs npmjs and a public source repository: npm rejects it for a private one
       - name: Check provenance
         if: steps.go.outputs.publish == 'true'
         id: provenance
         env:
+          NPMJS: ${{ steps.registry.outputs.npmjs }}
+          REGISTRY: ${{ steps.registry.outputs.url }}
           PRIVATE: ${{ github.event.repository.private }}
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [[ "$NPMJS" != "true" ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::publishing to $REGISTRY without npm provenance (npm provenance is only supported on registry.npmjs.org)"
+            exit 0
+          fi
           private="$PRIVATE"
           if [[ -z "$private" ]]; then
             private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private 2>/dev/null || echo true)"
@@ -193,13 +259,14 @@ jobs:
             echo "::notice::private repository: publishing without npm provenance (provenance needs a public source repository)"
           fi
 
-      # npm reads the token from the .npmrc this writes (//registry.npmjs.org/:_authToken)
+      # npm reads the token from the .npmrc this writes (//<registry host>/:_authToken)
       - name: Setup Node
         if: steps.go.outputs.publish == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          registry-url: https://registry.npmjs.org
+          registry-url: ${{ steps.registry.outputs.url }}
+          scope: ${{ steps.registry.outputs.scope }}
 
       # bun packs (workspace: and catalog: resolved), npm uploads the tarball: npm in CI
       # never waits for a browser login, unlike bun publish
@@ -207,20 +274,31 @@ jobs:
         if: steps.go.outputs.publish == 'true'
         working-directory: ${{ steps.pkg.outputs.dir }}
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ steps.registry.outputs.github == 'true' && github.token || secrets.NPM_TOKEN }}
+          REGISTRY: ${{ steps.registry.outputs.url }}
+          ACCESS: ${{ steps.registry.outputs.access }}
           NPM_TAG: ${{ needs.resolve-meta.outputs.npm_tag }}
+          PKG_NAME: ${{ needs.resolve-meta.outputs.pkg_name }}
+          PKG_VERSION: ${{ needs.resolve-meta.outputs.version }}
           PROVENANCE: ${{ steps.provenance.outputs.enabled }}
           DRY_RUN: ${{ inputs.dry_run == true && 'true' || 'false' }}
         run: |
           set -euo pipefail
           if [[ -z "$NODE_AUTH_TOKEN" && "$DRY_RUN" != "true" ]]; then
-            echo "::error::set the NPM_TOKEN secret (an npm granular access token with write access and bypass 2FA)"; exit 1
+            echo "::error::set the NPM_TOKEN secret: $REGISTRY needs a token with write access (on npmjs.com, a granular access token with bypass 2FA)"; exit 1
+          fi
+          if [[ "$DRY_RUN" != "true" ]]; then
+            existing="$(npm view "$PKG_NAME@$PKG_VERSION" version --registry "$REGISTRY" 2>/dev/null || true)"
+            if [[ -n "$existing" ]]; then
+              echo "$PKG_NAME@$PKG_VERSION is already published to $REGISTRY, skipping the publish"
+              exit 0
+            fi
           fi
           out="$RUNNER_TEMP/npm-pack"
           rm -rf "$out" && mkdir -p "$out"
           bun pm pack --destination "$out"
           tarballs=("$out"/*.tgz)
-          args=("${tarballs[0]}" --access public --tag "$NPM_TAG")
+          args=("${tarballs[0]}" --registry "$REGISTRY" --access "$ACCESS" --tag "$NPM_TAG")
           [[ "$PROVENANCE" == "true" ]] && args+=(--provenance)
           [[ "$DRY_RUN" == "true" ]] && args+=(--dry-run)
           log="$RUNNER_TEMP/npm-publish.log"
@@ -228,17 +306,18 @@ jobs:
             if grep -qiE "EOTP|one-time password|two-factor|/auth/cli/" "$log"; then
               echo "::error::npm asked for a one-time password: NPM_TOKEN must be a granular access token with \"bypass two-factor authentication\" enabled (npmjs.com → Access Tokens → Generate New Token → Granular)"
             elif grep -qiE "E401|E403|ENEEDAUTH" "$log"; then
-              echo "::error::npm refused NPM_TOKEN: it needs read and write access to this package or its scope, and must not be expired"
+              echo "::error::$REGISTRY refused the token: it needs read and write access to this package or its scope, and must not be expired"
             fi
             exit 1
           fi
 
+      # a tag that also deploys a docker image gets its release from publish-docker-on-tag.yml
       - name: Fetch all tags
-        if: steps.go.outputs.publish == 'true' && inputs.dry_run != true
+        if: steps.go.outputs.publish == 'true' && inputs.dry_run != true && needs.resolve-meta.outputs.publish_docker != 'true'
         uses: justAnArthur/just-github-actions-n-workflows/actions/fetch-tags@main
 
       - name: Generate release notes
-        if: steps.go.outputs.publish == 'true' && inputs.dry_run != true
+        if: steps.go.outputs.publish == 'true' && inputs.dry_run != true && needs.resolve-meta.outputs.publish_docker != 'true'
         id: release_notes
         uses: justAnArthur/just-github-actions-n-workflows/actions/generate-release-notes@main
         with:
@@ -246,7 +325,7 @@ jobs:
           root_dir: ${{ github.workspace }}
 
       - name: Create GitHub release
-        if: steps.go.outputs.publish == 'true' && inputs.dry_run != true
+        if: steps.go.outputs.publish == 'true' && inputs.dry_run != true && needs.resolve-meta.outputs.publish_docker != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.resolve-meta.outputs.tag }}
