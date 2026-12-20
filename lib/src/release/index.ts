@@ -1,5 +1,6 @@
 export { readCommitRange, readCommits, readPushCommits, type CommitRecord } from "./commits"
 export { detectUnitBumps, ownerOf, type UnitBumps } from "./detect"
+export { planReleaseRange, type PlannedLevel, type RangePlan } from "./planReleaseRange"
 export { StrandedReleaseError, applyRelease, memberVersions, planUnitRelease, releaseTags, writeVersions, type PlannedRelease, type ReleaseReason } from "./plan"
 export { planCascade, rangeAdmits, readDependencies, rewriteRange, writeDependencyUpdates, type DependencyUpdate } from "./cascade"
 export { loadReleaseContext, withCascade, planManual, planPrereleaseAfterStable, planPush, planStable, unitLastStable, unitsByNames, type ReleaseContext } from "./strategies"

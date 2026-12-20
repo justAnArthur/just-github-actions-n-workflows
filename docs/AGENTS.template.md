@@ -104,6 +104,8 @@ Members are manifest folders (from the repo root) or manifest names, in any mix 
 - `bump_manifest_names` accepts the group name or any member's name and bumps the whole group.
 - A member can be a **git submodule** (e.g. `swift/` → the Swift mirror). The bump commits and tags its `VERSION` in the submodule (plain `0.2.0` tag), pushes the mirror, then pushes the parent's bump commit with the moved gitlink. Never update that gitlink or `swift/VERSION` by hand for a release, and never commit to the mirror's branch directly: a mirror branch with other changes than the bump's version commits stops the next release. If a bump run reports that the parent push failed after the mirror push, the listed mirror tag is left as it is for a person to decide.
 
+To see what a range of commits would release without releasing it (a PR check, "does this need a major?"), run the `actions/plan-release` action with `base` (and `head`): it uses the bump's own commit reading and prints `[{unit, members, level}]`. Never re-implement commit-marker parsing in a script.
+
 ### Cascade
 
 When a package is released, packages in this repo that depend on it (npm dependencies, Cargo dependencies with a `version`) and whose range no longer admits the new version are released too, at patch, with the range rewritten (`^0.1.0` → `^0.2.0`). `workspace:*` / `workspace:^` never cascade; they are pinned at publish.
