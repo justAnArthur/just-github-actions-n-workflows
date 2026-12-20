@@ -1236,13 +1236,13 @@ flowchart LR
 | `SERVER_USERNAME`     | `deploy-docker-compose.yml` (ssh/scp username)                       |
 | `DOCKER_USERNAME`     | `deploy-docker-compose.yml` (ghcr.io + Docker Hub login on the server; optional, skipped when empty) |
 | `DOCKER_PASSWORD`     | `deploy-docker-compose.yml` (ghcr.io + Docker Hub login on the server; optional, skipped when empty) |
-| `GH_TOKEN`            | optional PAT for private packages / cross-repo registry access: ghcr login + `github_token` build secret in `publish-docker-on-tag.yml` / `preview.yml`, packages API and the dispatch of the tag workflows in `bump-version.yml` (prerelease cleanup), `deploy-on-release.yml` (image check), `preview-cleanup.yml` (image deletion). falls back to `GITHUB_TOKEN` |
+| `GH_TOKEN`            | optional PAT for private packages / cross-repo registry access: ghcr login + `github_token` build secret in `publish-docker-on-tag.yml` / `preview.yml`, packages API (prerelease cleanup) and the tag-workflow dispatch in `bump-version.yml`, `deploy-on-release.yml` (image check), `preview-cleanup.yml` (image deletion). falls back to `GITHUB_TOKEN` |
 | `DOKPLOY_API_KEY`     | `deploy.yml` / `deploy-on-release.yml` (dokploy targets), `preview.yml`, `preview-cleanup.yml` |
 | `SSH_PRIVATE_KEY`, `SERVER_USERNAME` | also `preview.yml` (`previews.seed`) and `preview-cleanup.yml` (`previews.cleanup_command`) |
 
 all workflows use the auto-provided `GITHUB_TOKEN` — no PAT required. set `GH_TOKEN` when images live in private packages the repo's `GITHUB_TOKEN` can't reach (e.g. packages pushed by a PAT or owned by another repo); forward it via `workflow_call` (`secrets: inherit` or `GH_TOKEN: ${{ secrets.GH_TOKEN }}`).
 
-runs started by `GITHUB_TOKEN` raise no `workflow_run` events, so `bump-version.yml` dispatches the tag workflows with `GH_TOKEN` when it is set. a repo whose own workflow is chained with `on: workflow_run` on the tag workflows (e.g. a release orchestrator after `publish-docker-on-tag.yml`) needs `GH_TOKEN`, a PAT with `actions: write` on the repo; without it that workflow never starts.
+runs started by `GITHUB_TOKEN` raise no `workflow_run` events, so `bump-version.yml` dispatches the tag workflows with `GH_TOKEN` when it is set. a repo whose own workflow is chained with `on: workflow_run` on the tag workflows (e.g. a release orchestrator after `publish-docker-on-tag.yml`) needs `GH_TOKEN`, a PAT with Actions write on the repo (fine-grained) or the `repo` scope (classic); without it that workflow never starts. a `GH_TOKEN` set only for packages must gain that permission, or the dispatch fails.
 
 ## project structure
 
