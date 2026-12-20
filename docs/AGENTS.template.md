@@ -213,7 +213,7 @@ All workflows use the auto-provided `GITHUB_TOKEN` — no PAT required. If you n
 just-github-actions-n-workflows status    # show installed vs latest
 just-github-actions-n-workflows update    # upgrade to latest
 just-github-actions-n-workflows update --ref v1.2.3   # pin to version
-just-github-actions-n-workflows status --check   # CI: fail if a workflow or a toolkit pin differs from the lock (needs GITHUB_TOKEN in env)
+just-github-actions-n-workflows status --check   # CI: fail if a workflow or a toolkit pin differs from the lock (needs GITHUB_TOKEN in env; a lock at a branch fails: pin with update --ref <tag|sha>)
 ```
 
 All three commands accept `--cwd <path>` (added in CLI v1.0.2), so you can run the CLI from anywhere — `--cwd` points at this repo:
