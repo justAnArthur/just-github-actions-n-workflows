@@ -178,6 +178,14 @@ jobs:
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # the toolkit's own bun runs this; the repo's pinned bun is set up after it, so it is
+      # the one on PATH for install, build and pack
+      - name: Pin workspace dependency versions
+        if: steps.go.outputs.publish == 'true'
+        uses: justAnArthur/just-github-actions-n-workflows/actions/pin-workspace-versions@main
+        with:
+          dir: ${{ steps.pkg.outputs.dir }}
+
       - name: Setup Bun
         if: steps.go.outputs.publish == 'true'
         uses: oven-sh/setup-bun@v2
@@ -199,12 +207,6 @@ jobs:
           else
             echo "no build script, nothing to build"
           fi
-
-      - name: Pin workspace dependency versions
-        if: steps.go.outputs.publish == 'true'
-        uses: justAnArthur/just-github-actions-n-workflows/actions/pin-workspace-versions@main
-        with:
-          dir: ${{ steps.pkg.outputs.dir }}
 
       # the package's own publishConfig picks the registry and the access
       - name: Resolve registry

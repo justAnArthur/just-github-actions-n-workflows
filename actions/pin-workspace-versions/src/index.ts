@@ -19,7 +19,7 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { findManifests } from "@justanarthur/just-github-actions-n-workflows-lib/manifests"
-import { indexWorkspace, pinWorkspaceDeps, type WorkspaceIndex } from "./pinWorkspaceDeps"
+import { indexWorkspace, pinWorkspaceDeps } from "./pinWorkspaceDeps"
 import { getEnv, getRequiredEnv, log } from "@justanarthur/just-github-actions-n-workflows-lib/github"
 
 log.group("pin-workspace-versions")
@@ -29,14 +29,7 @@ const root = getEnv("GITHUB_WORKSPACE", process.cwd())
 const pkgPath = join(dir, "package.json")
 
 const manifests = await findManifests(root)
-let index: WorkspaceIndex
-try {
-  index = indexWorkspace(manifests)
-} catch (err) {
-  log.error(err instanceof Error ? err.message : String(err))
-  log.groupEnd()
-  process.exit(1)
-}
+const index = indexWorkspace(manifests)
 log.info(`discovered ${index.versions.size} versioned workspace package(s)`)
 
 let pkg: any

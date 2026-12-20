@@ -91,13 +91,23 @@ describe("indexWorkspace", () => {
     expect(() => indexWorkspace([{ name: "a", version: "1.0.0" }, { name: "a" }])).not.toThrow()
   })
 
-  test("a name shared by two versioned packages fails", () => {
-    expect(() => indexWorkspace([{ name: "a", version: "1.0.0" }, { name: "a", version: "2.0.0" }])).toThrow("named a")
+  test("a name shared by two versioned packages fails only a dependency that needs it", () => {
+    const dup = indexWorkspace([
+      { name: "a", version: "1.0.0" },
+      { name: "a", version: "2.0.0" },
+      { name: "b", version: "1.0.0" }
+    ])
+    expect([...dup.duplicates]).toEqual(["a"])
+    expect(() => pinWorkspaceDeps({ dependencies: { a: "workspace:*" } }, dup)).toThrow("more than one workspace package is named a")
+    expect(() => pinWorkspaceDeps({ dependencies: { x: "workspace:a@*" } }, dup)).toThrow("named a")
+    const pkg = { dependencies: { b: "workspace:*" } }
+    pinWorkspaceDeps(pkg, dup)
+    expect(pkg.dependencies.b).toBe("1.0.0")
   })
 })
 
-test("the action's setup-bun uses the workspace's pinned bun", () => {
+test("the action's setup-bun is plain: the toolkit's install doesn't run on the consumer's bun", () => {
   const action = Bun.YAML.parse(readFileSync(join(import.meta.dir, "../action.yml"), "utf-8")) as any
   const bun = action.runs.steps.find((s: any) => s.uses?.startsWith("oven-sh/setup-bun@"))
-  expect(bun.with["bun-version-file"]).toBe("${{ github.workspace }}/package.json")
+  expect(bun.with).toBeUndefined()
 })

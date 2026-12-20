@@ -114,6 +114,8 @@ describe("publish workflows decide the skip before fetching", () => {
     const bun = steps.find((s) => s.uses?.startsWith("oven-sh/setup-bun@"))
     expect(bun.with["bun-version-file"]).toBe("package.json")
     expect(steps.indexOf(bun)).toBeLessThan(steps.findIndex((s) => s.name === "Install dependencies"))
+    // the toolkit's pin action runs on its own bun, so the repo's bun is set up after it
+    expect(steps.findIndex((s) => uses(s, "pin-workspace-versions"))).toBeLessThan(steps.indexOf(bun))
     const build = npmStep((s: any) => s.name?.startsWith("Build"))
     expect(build.run).toContain("scripts?.build")
     expect(build.run).toContain("bun run build")
