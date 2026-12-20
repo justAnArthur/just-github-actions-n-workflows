@@ -2,6 +2,7 @@ import { Command, Flags, ux } from "@oclif/core"
 import { existsSync } from "node:fs"
 import { resolve as resolvePath } from "node:path"
 
+import { checkInstall } from "../checkInstall.js"
 import { fetchTags } from "../github.js"
 import { readLockfile } from "../lockfile.js"
 
@@ -11,12 +12,17 @@ export default class Status extends Command {
   static override examples = [
     "<%= config.bin %> status",
     "<%= config.bin %> status --ref v2.0.0",
+    "<%= config.bin %> status --check",
     "<%= config.bin %> status --cwd /path/to/target-repo",
   ]
 
   static override flags = {
     ref: Flags.string({
       description: "Compare against this ref instead of the latest tag",
+    }),
+    check: Flags.boolean({
+      description: "CI mode: exit 1 unless installed workflows match the lock and every toolkit pin is the locked ref",
+      exclusive: ["ref"],
     }),
     cwd: Flags.string({
       description: "Target repo directory. Defaults to the current working directory.",
@@ -28,6 +34,19 @@ export default class Status extends Command {
     const cwd = this.resolveCwd(flags.cwd)
 
     const lock = readLockfile(cwd)
+
+    if (flags.check) {
+      if (!lock || Object.keys(lock.workflows).length === 0) {
+        this.error("no workflows installed — run `init` first.", { exit: 1 })
+      }
+      const problems = await checkInstall(cwd, lock)
+      if (problems.length > 0) {
+        for (const problem of problems) this.log(`  ${ux.colorize("red", "✗")} ${problem}`)
+        this.error(`${problems.length} mismatch(es) against ${lock.ref}`, { exit: 1 })
+      }
+      this.log(ux.colorize("green", `\n  all ${Object.keys(lock.workflows).length} workflow(s) match ${lock.ref}.\n`))
+      return
+    }
 
     if (!lock || Object.keys(lock.workflows).length === 0) {
       this.log(ux.colorize("yellow", "\n  no workflows installed — run `init` first.\n"))
