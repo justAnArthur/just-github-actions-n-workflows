@@ -1,6 +1,6 @@
 import { SEMVER, detectChannel } from "@justanarthur/just-github-actions-n-workflows-lib/version/calculate-semver"
 import { getManifestSearchDir } from "@justanarthur/just-github-actions-n-workflows-lib/manifests"
-import { deletePrereleaseImages, manifestNameToImageName } from "@justanarthur/just-github-actions-n-workflows-lib/ghcr/delete-canary-images"
+import { deletePrereleaseImages, manifestNameToImageName, retainedTags } from "@justanarthur/just-github-actions-n-workflows-lib/ghcr/delete-canary-images"
 import { parseSemver } from "@justanarthur/just-github-actions-n-workflows-lib/version/parse-semver"
 import { log, setOutput } from "@justanarthur/just-github-actions-n-workflows-lib/github"
 import { releaseChannelFor } from "@justanarthur/just-github-actions-n-workflows-lib/settings"
@@ -191,7 +191,7 @@ if (bumpToCalculatedStableEnv && released.length !== 0) {
 
       const imageName = `${repositoryName}/${imageSuffix}`
       try {
-        await deletePrereleaseImages(owner, imageName, token, { channel, major })
+        await deletePrereleaseImages(owner, imageName, token, { channel, major, retain: retainedTags(ctx.settings.release?.retain, imageSuffix) })
       } catch (err) {
         log.error(`failed to clean prerelease images for ${manifest.name}: ${err}`)
       }

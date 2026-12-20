@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { deleteImagesWithTagPrefix, deletePrereleaseImages, isCleanupTag } from "../src/ghcr/delete-canary-images"
+import { deleteImagesWithTagPrefix, deletePrereleaseImages, isCleanupTag, retainedTags } from "../src/ghcr/delete-canary-images"
 
 describe("isCleanupTag", () => {
   test("matches the promoted channel only", () => {
@@ -51,6 +51,44 @@ describe("deletePrereleaseImages", () => {
 
     expect(count).toBe(2)
     expect(deleted).toEqual(["1", "2"])
+  })
+})
+
+describe("retained images", () => {
+  const realFetch = globalThis.fetch
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  test("retainedTags picks the entries of one image", () => {
+    const retain = ["ctl:1.0.0-rc.48", "ctl-extra:1.0.0-rc.1", "app:1.0.0-rc.27"]
+    expect(retainedTags(retain, "ctl")).toEqual(["1.0.0-rc.48"])
+    expect(retainedTags(undefined, "ctl")).toEqual([])
+  })
+
+  test("a version carrying a retained tag survives the promotion cleanup", async () => {
+    const versions = [
+      { id: 1, name: "a", metadata: { container: { tags: ["1.0.0-rc.48"] } } },
+      { id: 2, name: "b", metadata: { container: { tags: ["1.0.0-rc.49"] } } },
+      { id: 3, name: "c", metadata: { container: { tags: ["1.0.0-rc.27", "1.0.0-rc.50"] } } }
+    ]
+    const deleted: string[] = []
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        deleted.push(url.split("/").pop()!)
+        return new Response(null, { status: 204 })
+      }
+      return Response.json(versions)
+    }) as typeof fetch
+
+    const count = await deletePrereleaseImages("o", "r/ctl", "t", {
+      channel: "rc",
+      major: 1,
+      retain: ["1.0.0-rc.48", "1.0.0-rc.27"]
+    })
+
+    expect(count).toBe(1)
+    expect(deleted).toEqual(["2"])
   })
 })
 

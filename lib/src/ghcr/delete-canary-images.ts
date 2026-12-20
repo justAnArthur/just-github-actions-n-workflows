@@ -34,6 +34,8 @@ export interface PrereleaseCleanup {
   channel: string
   // limit to one major, so promoting 5.x keeps the 6.0.0-beta images
   major?: number
+  // tags of this image that are never deleted (`release.retain`); a version carrying one is kept
+  retain?: string[]
 }
 
 export function isCleanupTag(tag: string, { channel, major }: PrereleaseCleanup): boolean {
@@ -106,9 +108,14 @@ async function deleteVersion(base: string, versionId: number, token: string): Pr
   return false
 }
 
+// the tags `release.retain` lists for one image (`<image-name>:<tag>` entries)
+export function retainedTags(retain: string[] | undefined, imageName: string): string[] {
+  return (retain ?? []).filter((entry) => entry.startsWith(`${imageName}:`)).map((entry) => entry.slice(imageName.length + 1))
+}
+
 // only digests where *every* tag is a prerelease of the promoted channel
-// (and major) are removed — other channels, shared layers and untagged
-// manifests are left untouched
+// (and major) are removed — other channels, shared layers, untagged
+// manifests and retained tags are left untouched
 export async function deletePrereleaseImages(
   owner: string,
   packageName: string,
@@ -128,6 +135,12 @@ export async function deletePrereleaseImages(
     if (tags.length === 0) continue
 
     if (!tags.every((t) => isCleanupTag(t, cleanup))) continue
+
+    const kept = tags.filter((t) => cleanup.retain?.includes(t))
+    if (kept.length > 0) {
+      log.info(`keeping version id=${v.id} tags=[${tags.join(", ")}]: retained by release.retain (${kept.join(", ")})`)
+      continue
+    }
 
     log.info(`deleting version id=${v.id} tags=[${tags.join(", ")}]`)
     if (await deleteVersion(base, v.id, token)) deleted++

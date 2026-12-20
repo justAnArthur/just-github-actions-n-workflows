@@ -114,6 +114,11 @@ export interface ReleaseSettings {
    * "groups" (default) only group members, "all" every package, "off" none
    */
   path_detection?: PathDetection;
+  /**
+   * images the cleanup after a stable promotion never deletes: `<image-name>:<tag>`, the image
+   * name as ghcr names it (`just-agents-controller:1.0.0-rc.48`). a version carrying such a tag is kept
+   */
+  retain?: string[];
 }
 
 export type PathDetection = "groups" | "all" | "off"
@@ -343,6 +348,17 @@ function parseRelease(raw: any): ReleaseSettings | undefined {
       throw new Error(`release.path_detection must be "groups", "all" or "off", got "${mode}"`)
     }
     release.path_detection = mode === "false" ? "off" : mode === "true" ? "all" : mode
+  }
+
+  if (raw.retain !== undefined) {
+    if (!Array.isArray(raw.retain)) throw new Error("release.retain must be a list of <image-name>:<tag>")
+    release.retain = raw.retain.map((entry: unknown) => {
+      const value = str(entry)
+      if (value === undefined || !/^[^\s:]+:[^\s:]+$/.test(value)) {
+        throw new Error(`release.retain entries must be <image-name>:<tag>, got ${JSON.stringify(entry)}`)
+      }
+      return value
+    })
   }
 
   return Object.keys(release).length > 0 ? release : undefined
