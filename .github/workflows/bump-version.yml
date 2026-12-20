@@ -47,6 +47,10 @@
 #              in a git submodule (write access to the submodule's repository)
 #   GH_TOKEN — optional PAT for private packages / cross-repo registry access;
 #              deletes the prerelease images instead of GITHUB_TOKEN when set
+#              also dispatches the tag workflows: runs started by GITHUB_TOKEN raise no
+#              workflow_run events, so a workflow chained on them needs a PAT
+#              (fine-grained: Actions write on the repository; classic: repo scope).
+#              a GH_TOKEN without that permission fails the dispatch.
 # ---
 
 name: bump-version
@@ -177,4 +181,4 @@ jobs:
         uses: justAnArthur/just-github-actions-n-workflows/actions/dispatch-tag-workflows@main
         with:
           tags: ${{ steps.bump.outputs.tags }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
+          github_token: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}

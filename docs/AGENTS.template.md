@@ -205,7 +205,7 @@ Re-dispatch is the right tool when a tag annotation is missing or the workflow e
 | `DOKPLOY_API_KEY` | `deploy.yml` / `deploy-on-release.yml` for dokploy targets, `preview.yml`, `preview-cleanup.yml` |
 | `SSH_PRIVATE_KEY`, `SERVER_USERNAME` | also `preview.yml` (`previews.seed`) and `preview-cleanup.yml` (`previews.cleanup_command`) |
 
-All workflows use the auto-provided `GITHUB_TOKEN` — no PAT required. If you need a PAT with elevated scopes for a specific run, set `GH_TOKEN` in secrets and forward it via `workflow_call`.
+All workflows use the auto-provided `GITHUB_TOKEN` — no PAT required. If you need a PAT with elevated scopes for a specific run, set `GH_TOKEN` in secrets and forward it via `workflow_call`. `bump-version.yml` dispatches the tag workflows with `GH_TOKEN` when set: runs started by `GITHUB_TOKEN` raise no `workflow_run` events, so a workflow of yours chained with `on: workflow_run` on the tag workflows needs `GH_TOKEN`, a PAT with Actions write on the repo (fine-grained) or the `repo` scope (classic). A `GH_TOKEN` set only for packages must gain that permission, or the dispatch fails.
 
 ## 8. Updating the toolkit
 
