@@ -2,7 +2,7 @@ import { Command, Flags, ux } from "@oclif/core"
 import { existsSync } from "node:fs"
 import { resolve as resolvePath } from "node:path"
 
-import { checkInstall } from "../check.js"
+import { checkInstall } from "../checkInstall.js"
 import { fetchTags } from "../github.js"
 import { readLockfile } from "../lockfile.js"
 

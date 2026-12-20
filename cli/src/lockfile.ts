@@ -127,7 +127,7 @@ export function mergeLockfile(
   return lock
 }
 
-export const TOOLKIT_USES = /(uses:\s+justAnArthur\/just-github-actions-n-workflows\/[^@\s]+)@(\S+)/g
+export const TOOLKIT_USES = /(uses:\s+["']?justAnArthur\/just-github-actions-n-workflows\/[^@\s"']+)@([^\s"']+)/gi
 
 export function injectRefComment(content: string, ref: string, usesRef?: string): string {
   const marker = "# toolkit-ref:"

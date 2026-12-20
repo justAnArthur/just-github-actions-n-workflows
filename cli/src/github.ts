@@ -187,6 +187,16 @@ export async function resolveRefSha(ref: string): Promise<string> {
   return commitData.sha
 }
 
+export async function isBranchRef(ref: string): Promise<boolean> {
+  if (/^[0-9a-f]{40}$/i.test(ref)) return false
+
+  const res = await fetch(`${API_BASE}/git/ref/heads/${encodeURIComponent(ref)}`, { headers: authHeaders() })
+
+  if (res.ok) return true
+  if (res.status === 404) return false
+  throw apiFailure(`branch ${ref} in ${REPO}`, res)
+}
+
 export const SETTINGS_FILENAME = ".justactions.yml"
 export const AGENTS_TEMPLATE_PATH = "docs/AGENTS.template.md"
 
