@@ -113,6 +113,17 @@ export function retainedTags(retain: string[] | undefined, imageName: string): s
   return (retain ?? []).filter((entry) => entry.startsWith(`${imageName}:`)).map((entry) => entry.slice(imageName.length + 1))
 }
 
+// a retained image that no manifest builds would never match and be deleted silently
+export function assertRetainedImagesExist(retain: string[] | undefined, manifestNames: string[]): void {
+  const images = [...new Set(manifestNames.map(manifestNameToImageName))]
+  for (const entry of retain ?? []) {
+    const image = entry.slice(0, entry.indexOf(":"))
+    if (!images.includes(image)) {
+      throw new Error(`release.retain entry "${entry}": no manifest builds image "${image}" (valid image names: ${images.join(", ")})`)
+    }
+  }
+}
+
 // only digests where *every* tag is a prerelease of the promoted channel
 // (and major) are removed — other channels, shared layers, untagged
 // manifests and retained tags are left untouched

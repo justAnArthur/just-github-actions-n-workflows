@@ -259,7 +259,7 @@ describe("settings — release.retain", () => {
   })
 
   test("a malformed entry or a non-list throws", () => {
-    for (const bad of ["no-tag", "a:b:c", ":1.0.0", "img:", "img :1.0.0"]) {
+    for (const bad of ["no-tag", "a:b:c", ":1.0.0", "img:", "img :1.0.0", "ghcr.io/o/r/img:1.0.0", "r/img:1.0.0", "Img:1.0.0"]) {
       expect(() => parseSettingsYaml(`release:\n  retain:\n    - "${bad}"\n`)).toThrow("release.retain")
     }
     expect(() => parseSettingsYaml("release:\n  retain: img:1.0.0\n")).toThrow("release.retain")

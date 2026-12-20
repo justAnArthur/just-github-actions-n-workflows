@@ -354,7 +354,7 @@ function parseRelease(raw: any): ReleaseSettings | undefined {
     if (!Array.isArray(raw.retain)) throw new Error("release.retain must be a list of <image-name>:<tag>")
     release.retain = raw.retain.map((entry: unknown) => {
       const value = str(entry)
-      if (value === undefined || !/^[^\s:]+:[^\s:]+$/.test(value)) {
+      if (value === undefined || !/^[a-z0-9_.-]+:[A-Za-z0-9_.-]+$/.test(value)) {
         throw new Error(`release.retain entries must be <image-name>:<tag>, got ${JSON.stringify(entry)}`)
       }
       return value
