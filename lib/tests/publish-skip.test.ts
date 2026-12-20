@@ -8,6 +8,12 @@ import { makeRepo } from "./support/git-repo"
 const WORKFLOWS = join(import.meta.dir, "../../workflows")
 const ACTIONS = join(import.meta.dir, "../../actions")
 const load = (file: string) => Bun.YAML.parse(readFileSync(join(WORKFLOWS, file), "utf-8")) as any
+const npmStep = (which: string | ((s: any) => boolean)) => {
+  const steps: any[] = load("publish-npm-on-tag.yml").jobs["publish-npm"].steps
+  const step = steps.find(typeof which === "string" ? (s) => s.name === which : which)
+  if (!step) throw new Error(`no such step in publish-npm-on-tag.yml: ${String(which)}`)
+  return step
+}
 const uses = (step: any, action: string) => typeof step.uses === "string" && step.uses.includes(`/actions/${action}@`)
 
 // each publish workflow runs for every release tag; it must decide from the tag's
@@ -61,14 +67,71 @@ describe("publish workflows decide the skip before fetching", () => {
 
   test("npm publishes a bun-packed tarball with npm and the token's .npmrc, never bun publish", () => {
     const yml = readFileSync(join(WORKFLOWS, "publish-npm-on-tag.yml"), "utf-8")
-    const step = load("publish-npm-on-tag.yml").jobs["publish-npm"].steps.find((s: any) => s.name === "Publish to npm")
-    expect(step.env.NODE_AUTH_TOKEN).toBe("${{ secrets.NPM_TOKEN }}")
+    const step = npmStep("Publish to npm")
     expect(step.run).toContain("bun pm pack --destination")
     expect(step.run).toContain('npm publish "${args[@]}"')
     expect(step.run).toMatch(/EOTP.*bypass two-factor authentication/s)
     expect(yml).not.toMatch(/^\s+bun publish/m)
-    const node = load("publish-npm-on-tag.yml").jobs["publish-npm"].steps.find((s: any) => s.uses?.startsWith("actions/setup-node@"))
-    expect(node.with["registry-url"]).toBe("https://registry.npmjs.org")
+  })
+
+  test("npm publishes to the package's publishConfig registry, GitHub Packages with the job token", () => {
+    const wf = load("publish-npm-on-tag.yml")
+    const registry = npmStep("Resolve registry")
+    expect(registry.run).toContain("cfg.registry")
+    expect(registry.run).toContain("cfg.access")
+    expect(registry.run).toContain("https://npm.pkg.github.com")
+    expect(registry.run).toMatch(/npmjs.*then access=public; else access=""/s)
+
+    const node = npmStep((s: any) => s.uses?.startsWith("actions/setup-node@"))
+    expect(node.with["registry-url"]).toBe("${{ steps.registry.outputs.url }}")
+
+    const publish = npmStep("Publish to npm")
+    expect(publish.env.NODE_AUTH_TOKEN).toBe("${{ steps.registry.outputs.github == 'true' && github.token || secrets.NPM_TOKEN }}")
+    // --access only when there is one: publishConfig's, or npmjs's public
+    expect(publish.run).toContain('[[ -n "$ACCESS" ]] && args+=(--access "$ACCESS")')
+    expect(publish.run).not.toContain("--access public")
+    expect(publish.run).toContain('--tag "$NPM_TAG"')
+    // the already-published check fails on anything but an empty answer or E404
+    expect(publish.run).toContain('grep -q "E404"')
+    expect(publish.run).not.toMatch(/npm view[^\n]*\|\| true/)
+    // a missing token names the secret; an already-published version is skipped with a log line
+    expect(publish.run).toContain("set the NPM_TOKEN secret")
+    expect(publish.run).toContain('npm view "$PKG_NAME@$PKG_VERSION"')
+    expect(publish.run).toContain("is already published")
+
+    expect(wf.permissions.packages).toBe("write")
+    expect(wf.on.workflow_call.secrets.NPM_TOKEN.required).toBe(false)
+  })
+
+  test("npm provenance is for npmjs from a public repository only", () => {
+    const provenance = npmStep("Check provenance")
+    expect(provenance.env.NPMJS).toBe("${{ steps.registry.outputs.npmjs }}")
+    expect(provenance.run).toMatch(/NPMJS.*!= "true".*enabled=false.*exit 0/s)
+  })
+
+  test("npm builds with bun run build only when there is a build script, and a failing build fails the run", () => {
+    const steps: any[] = load("publish-npm-on-tag.yml").jobs["publish-npm"].steps
+    const bun = steps.find((s) => s.uses?.startsWith("oven-sh/setup-bun@"))
+    expect(bun.with["bun-version-file"]).toBe("package.json")
+    expect(steps.indexOf(bun)).toBeLessThan(steps.findIndex((s) => s.name === "Install dependencies"))
+    // the toolkit's pin action runs on its own bun, so the repo's bun is set up after it
+    expect(steps.findIndex((s) => uses(s, "pin-workspace-versions"))).toBeLessThan(steps.indexOf(bun))
+    const build = npmStep((s: any) => s.name?.startsWith("Build"))
+    expect(build.run).toContain("scripts?.build")
+    expect(build.run).toContain("bun run build")
+    expect(build.run).not.toMatch(/2>\/dev\/null|\|\| echo|--silent/)
+  })
+
+  test("npm creates the GitHub release only for a tag without a docker target", () => {
+    const steps: any[] = load("publish-npm-on-tag.yml").jobs["publish-npm"].steps
+    const release = steps.find((s) => s.uses?.startsWith("softprops/action-gh-release@"))
+    expect(String(release.if)).toContain("needs.resolve-meta.outputs.publish_docker != 'true'")
+    expect(load("publish-npm-on-tag.yml").jobs["resolve-meta"].outputs.publish_docker).toBe("${{ steps.meta.outputs.publish_docker }}")
+  })
+
+  test(".github/workflows keeps the same publish-npm-on-tag.yml", () => {
+    const copy = readFileSync(join(WORKFLOWS, "../.github/workflows/publish-npm-on-tag.yml"), "utf-8")
+    expect(copy).toBe(readFileSync(join(WORKFLOWS, "publish-npm-on-tag.yml"), "utf-8"))
   })
 
   test("the swift mirror push doesn't send the checkout's GITHUB_TOKEN to the mirror", () => {

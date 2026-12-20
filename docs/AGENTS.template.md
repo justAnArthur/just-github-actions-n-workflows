@@ -150,6 +150,7 @@ Each of `publish-npm-on-tag.yml`, `publish-docker-on-tag.yml`, `deploy-vercel-on
 - **The Swift mirror refused (submodule mode)** → the mirror has no plain tag at the commit the release pins: the bump's mirror push failed, or the tag was moved. The workflow names both commits.
 - **The Swift mirror refused** → the mirror's real visibility differs from `SWIFT_MIRROR_VISIBILITY` (default `private`), or `swift/VERSION` doesn't match the tag, or the mirror has commits the split doesn't (create it empty).
 - **A publish workflow ran for another kind of tag** → it is dispatched for every release tag and skips, successfully, a tag whose annotation doesn't name its target (`... nothing to publish` in the log). A red run on a foreign tag is a bug in the workflow.
+- **`NPM_TOKEN` missing** (any registry except `npm.pkg.github.com`) → the publish step fails naming it: set the secret, or point the package's `publishConfig.registry` at `npm.pkg.github.com`.
 - **npm asked for a one-time password / a browser login** → `NPM_TOKEN` lacks "Bypass two-factor authentication": create a granular access token with it.
 - **crates.io: "A verified email address is required"** → verify the email of the crates.io account that owns `CARGO_REGISTRY_TOKEN`, then re-run `publish-crates-on-tag.yml` for the tag.
 - **npm published without provenance** → the repo is private; provenance needs a public source repo. The log says so.
@@ -197,7 +198,7 @@ Re-dispatch is the right tool when a tag annotation is missing or the workflow e
 
 | Secret | Used by |
 |--------|---------|
-| `NPM_TOKEN` | `publish-npm-on-tag.yml`: an npm granular access token with read and write on the packages and "Bypass two-factor authentication" checked (without it CI can't publish); optional in `publish-docker-on-tag.yml` (BuildKit secret via `.justactions.yml` `docker.secrets`, never a build arg) |
+| `NPM_TOKEN` | `publish-npm-on-tag.yml`, for any registry except `npm.pkg.github.com` (which uses `GITHUB_TOKEN`): an npm granular access token with read and write on the packages and "Bypass two-factor authentication" checked (without it CI can't publish); optional in `publish-docker-on-tag.yml` (BuildKit secret via `.justactions.yml` `docker.secrets`, never a build arg) |
 | `CARGO_REGISTRY_TOKEN` | `publish-crates-on-tag.yml`: crates.io token with publish-new and publish-update; the account needs a verified email |
 | `SWIFT_MIRROR_DEPLOY_KEY` or `SWIFT_MIRROR_TOKEN` | `bump-version.yml` when a release group member is a submodule; `publish-swift-mirror-on-tag.yml`, with the repository variables `SWIFT_MIRROR_REPO` (owner/name), `SWIFT_MIRROR_VISIBILITY` (`private` default, or `public`) and optionally `SWIFT_MIRROR_BRANCH` |
 | `VERCEL_DEPLOY_HOOK_URL` | `deploy-vercel-on-tag.yml` |
@@ -232,10 +233,9 @@ If you can't run the CLI for some reason (e.g. CI), re-curl the workflow files m
 
 | need | where to put it |
 |------|-----------------|
-| publish to a different npm registry (`npm.pkg.github.com`, private registry, etc.) | `publishConfig.registry` in the package's `package.json` |
-| publish to a non-default dist-tag (`next`, `beta`, …) | `publishConfig.tag` in the package's `package.json` |
-| per-package auth token (e.g. GH Packages PAT) | `.npmrc` in the package's directory |
-| extra pre-publish steps (codegen, asset build) | the `Build` step in `publish-npm-on-tag.yml` already runs `bun run --silent build` — add a `build` script to `package.json`. don't insert new steps into the workflow |
+| publish to a different npm registry (`npm.pkg.github.com`, private registry, etc.) | `publishConfig.registry` in the package's `package.json`. `npm.pkg.github.com` uses `GITHUB_TOKEN`, any other registry the `NPM_TOKEN` secret |
+| the package's access (`public` / `restricted`) | `publishConfig.access` (default `public` on npmjs; on another registry the registry's own default) |
+| extra pre-publish steps (codegen, asset build) | the `Build` step in `publish-npm-on-tag.yml` runs `bun run build` when the package has a `build` script and fails the run if it fails — add a `build` script to `package.json`. don't insert new steps into the workflow |
 | bump logic / tag format / which deploy targets fire | `properties` in `package.json` (`gitCommitScopeRelatedNames`, `deployTargets`, `dockerfilePath`, `vercelProjectId`) |
 | deploy config (ssh target, compose profiles, Dokploy compose, release channel, previews) | `.justactions.yml` at the repo root |
 | extra docker build args / BuildKit secrets / build network / a service container (e.g. a database) for one package's image | `modules.overrides[].docker` in `.justactions.yml` — never edit `build-args`, `secrets` or `services` in `publish-docker-on-tag.yml` / `preview.yml` |
@@ -248,17 +248,19 @@ The relevant publish step in `publish-npm-on-tag.yml` is:
   if: steps.go.outputs.publish == 'true'
   working-directory: ${{ steps.pkg.outputs.dir }}
   env:
-    NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+    NODE_AUTH_TOKEN: ${{ steps.registry.outputs.github == 'true' && github.token || secrets.NPM_TOKEN }}
   run: |
     bun pm pack --destination "$out"        # workspace: and catalog: resolved
-    npm publish "$out"/*.tgz --access public --tag "$NPM_TAG" [--provenance]
+    npm publish "$out"/*.tgz --registry "$REGISTRY" --tag "$NPM_TAG" [--access "$ACCESS"] [--provenance]
 ```
 
-`bun pm pack` builds the tarball, `npm publish` uploads it from the package directory (with `--provenance` from a public repository; the workflow has `id-token: write`), reading `publishConfig` and `.npmrc` from there. **That is the supported override surface.**
+`bun pm pack` builds the tarball, `npm publish` uploads it from the package directory to the package's `publishConfig.registry` (`--provenance` only to npmjs from a public repository; the workflow has `id-token: write`). A version already on the registry is skipped with a log line. The dist-tag is the release tag's channel (`latest` or the prerelease id), never `publishConfig.tag`. bun's version is the root `package.json`'s `packageManager`; without it bun falls back to the latest. **That is the supported override surface.**
+
+**Breaking:** `workflow_call` callers must grant `packages: write`, and the `publish-gh-packages.yml` dual-registry copy is gone; set `publishConfig.registry` instead.
 
 Things you must NOT do, even if they look like the right call:
 
-- Replace the publish step with a `.npmrc` swap + a second publish call to hit a second registry. The toolkit's design for dual-registry is to copy `publish-npm-on-tag.yml` to `publish-gh-packages.yml` in `.github/workflows/` (both fire on `**@*`); do not patch the upstream copy.
+- Replace the publish step with a `.npmrc` swap + a second publish call to hit a second registry. A package publishes to the one registry in its `publishConfig.registry`; do not patch the workflow or copy it per registry.
 - Comment out or remove the `Create GitHub release` step from `publish-npm-on-tag.yml`. That release is bundled by design. If you don't want it, either accept it, or stop using `publish-npm-on-tag.yml` and write your own (then you own the maintenance — updates won't help you).
 - Add `# toolkit-ref: <sha>` / `# local-edit:` banner comments to track your changes. These are deleted on next `update`. The lockfile at `.github/workflows/.toolkit-lock.json` already tracks the ref — read it.
 
@@ -283,6 +285,6 @@ For repo-specific agent instructions, write a separate `CONTRIBUTING.md` or root
 - Hand-editing `bump-version.yml` to change the bump logic — overwritten by `update`.
 - Adding a `workflow_run` on `publish-docker-on-tag` to deploy after the image is built — `deploy-on-release.yml` already waits for the image.
 - Adding a `workflow_run` / `gh workflow run` workflow to "publish after bump" — `bump-version.yml` already dispatches the tag workflows, so this publishes twice. Delete such a workaround after updating.
-- Copying a tag workflow (e.g. `publish-npm-on-tag.yml` → `publish-gh-packages.yml`) and removing its `workflow_dispatch` `tag` input — bump-version can then no longer start it.
-- Hand-editing `publish-npm-on-tag.yml` to swap `.npmrc` for dual-registry, comment out the release step, or hard-code a registry — overwritten by `update`. Use `publishConfig` / `.npmrc` / `.justactions.yml` instead (see section 9).
+- Copying a tag workflow under another name and removing its `workflow_dispatch` `tag` input — bump-version can then no longer start it.
+- Hand-editing `publish-npm-on-tag.yml` to swap `.npmrc` for dual-registry, comment out the release step, or hard-code a registry — overwritten by `update`. Use `publishConfig` / `.justactions.yml` instead (see section 9).
 - Adding `# toolkit-ref:` / `# local-edit:` comments to track manual workflow edits — deleted on next `update`. The lockfile already tracks the ref.
