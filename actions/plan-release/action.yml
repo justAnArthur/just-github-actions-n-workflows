@@ -3,10 +3,12 @@ description: >
   Dry run of bump-version: which units a push of base..head would release, and at which
   level, read with the same code the bump uses (commit scopes, path detection, release
   groups, [skip bump]). Changes nothing; prints the plan as JSON and sets it as the output.
+  On a pull_request event it adds the merge commit the push will carry ("Merge pull request #n
+  from ..." with the PR title), so the plan assumes the PR is merged with a merge commit.
 
 inputs:
   base:
-    description: "The commit before the change (exclusive), e.g. a PR's base sha or HEAD^1"
+    description: "The commit before the change (exclusive), use HEAD^1 on a pull_request checkout (with fetch-depth: 0)"
     required: true
   head:
     description: "The last commit of the change (inclusive)"

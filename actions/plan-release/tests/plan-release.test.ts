@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { readFile } from "node:fs/promises"
+import { readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { exec } from "@justanarthur/just-github-actions-n-workflows-lib/exec"
 import { makeRepo } from "../../../lib/tests/support/git-repo"
@@ -33,13 +33,15 @@ describe("plan-release", () => {
   })
 
   // commits one change on top of the last one and plans exactly that range
-  async function plan(message: string, files: Record<string, string> = {}) {
+  async function plan(message: string, files: Record<string, string> = {}, event?: unknown) {
     const base = (await repo.git("rev-parse", "HEAD")).trim()
     await repo.commit(message, files)
     const outFile = join(repo.dir, "..", `github-output-${n++}`)
+    const eventFile = join(repo.dir, "..", `event-${n}.json`)
+    if (event) await writeFile(eventFile, JSON.stringify(event))
     const stdout = await exec(["bun", "run", SCRIPT], {
       cwd: repo.dir,
-      env: { PLAN_BASE: base, PLAN_HEAD: "HEAD", GITHUB_OUTPUT: outFile, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+      env: { PLAN_BASE: base, PLAN_HEAD: "HEAD", GITHUB_OUTPUT: outFile, ...(event ? { GITHUB_EVENT_PATH: eventFile } : {}), GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
       timeoutMs: 60_000
     })
     const printed = JSON.parse(stdout.trim().split("\n").pop()!)
@@ -84,5 +86,21 @@ describe("plan-release", () => {
       { unit: "@org/blog", members: ["@org/blog"], level: "patch" },
       ...seo("minor")
     ])
+  })
+
+  describe("on a pull_request event", () => {
+    const pr = (title: string) => ({ pull_request: { number: 7, head: { label: "org:feat/x" }, title } })
+
+    test("the merge commit's PR title counts, as the push will carry it", async () => {
+      expect(await plan("chore: tidy", touchSeo(), pr("feat(seo)!: new sitemap"))).toEqual(seo("major"))
+    })
+
+    test("a [skip bump] in the PR title releases nothing, as the workflow skips the push", async () => {
+      expect(await plan("feat(seo)!: sitemap", touchSeo(), pr("feat(seo)!: sitemap [skip bump]"))).toEqual([])
+    })
+
+    test("without a marker in the title the commits decide as before", async () => {
+      expect(await plan("fix(seo): typo", touchSeo(), pr("a plain title"))).toEqual(seo("patch"))
+    })
   })
 })

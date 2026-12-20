@@ -1034,9 +1034,11 @@ members are folders from the repo root, manifest paths or manifest names. a memb
 - id: plan
   uses: justAnArthur/just-github-actions-n-workflows/actions/plan-release@main
   with:
-    base: ${{ github.event.pull_request.base.sha }}   # head defaults to HEAD
+    base: HEAD^1   # head defaults to HEAD
 # steps.plan.outputs.plan: [{"unit":"seo","members":["@org/seo"],"level":"major"}]
 ```
+
+a pull_request checkout is GitHub's test merge, so `HEAD^1` is the base branch tip and `fetch-depth: 0` makes it readable (`base.sha` can be older and pulls in other people's commits). on a `pull_request` event the plan also reads the merge commit the push will carry (`Merge pull request #n from …` plus the PR title), and plans nothing when that says `[skip bump]`; so it assumes the PR is merged with a merge commit (a squash merge releases from the squash title only).
 
 one entry per unit the bump would release (`level` is `patch`, `minor` or `major`); the same JSON is printed on stdout. dependents the [cascade](#release-groups-path-detection-and-cascade) would release at patch are not listed. from the command line: `PLAN_BASE=<sha> bun run actions/plan-release/src/index.ts`.
 

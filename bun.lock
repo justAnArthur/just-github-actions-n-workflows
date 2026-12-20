@@ -10,7 +10,7 @@
     },
     "actions/bump-version": {
       "name": "@justanarthur/step-bump-manifest-versions",
-      "version": "1.2.0-canary.5",
+      "version": "1.2.0-canary.1",
       "dependencies": {
         "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*",
       },
@@ -24,7 +24,7 @@
     },
     "actions/checkout-submodules": {
       "name": "@justanarthur/step-checkout-submodules",
-      "version": "0.1.0-canary.1",
+      "version": "0.1.0-canary.0",
       "dependencies": {
         "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*",
       },
@@ -150,14 +150,14 @@
     },
     "actions/resolve-package-dir": {
       "name": "@justanarthur/step-resolve-package-dir",
-      "version": "1.0.2",
+      "version": "1.0.1",
       "dependencies": {
         "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*",
       },
     },
     "actions/resolve-tag-meta": {
       "name": "@justanarthur/step-resolve-tag-meta",
-      "version": "1.2.1",
+      "version": "1.2.0",
       "dependencies": {
         "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*",
       },
@@ -213,7 +213,7 @@
     },
     "lib": {
       "name": "@justanarthur/just-github-actions-n-workflows-lib",
-      "version": "1.8.0-canary.5",
+      "version": "1.8.0-canary.1",
       "dependencies": {
         "fast-xml-parser": "^5.5.9",
       },
@@ -281,8 +281,6 @@
     "@justanarthur/step-git-fetch-and-unshallow": ["@justanarthur/step-git-fetch-and-unshallow@workspace:actions/fetch-tags"],
 
     "@justanarthur/step-pin-workspace-versions": ["@justanarthur/step-pin-workspace-versions@workspace:actions/pin-workspace-versions"],
-
-    "@justanarthur/step-plan-release": ["@justanarthur/step-plan-release@workspace:actions/plan-release"],
 
     "@justanarthur/step-prepare-docker-meta": ["@justanarthur/step-prepare-docker-meta@workspace:actions/prepare-docker-meta"],
 
