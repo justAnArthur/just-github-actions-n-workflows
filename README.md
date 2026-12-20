@@ -124,7 +124,7 @@ the most reliable option right now. each workflow file in `workflows/` is self-c
 
    | workflow                          | secrets (in addition to auto `GITHUB_TOKEN`)               |
    |-----------------------------------|-------------------------------------------------------------|
-   | `bump-version.yml`                | (none — needs `actions: write`, already granted in the file); optional `GH_TOKEN` (required for a `workflow_run` chained on the tag workflows) |
+   | `bump-version.yml`                | (none — needs `actions: write`, already granted in the file); optional `GH_TOKEN` |
    | `publish-npm-on-tag.yml`          | `NPM_TOKEN`                                                 |
    | `publish-docker-on-tag.yml`       | optional `NPM_TOKEN` (as a BuildKit secret via `docker.secrets`); optional `GH_TOKEN` |
    | `deploy-vercel-on-tag.yml`        | `VERCEL_DEPLOY_HOOK_URL`, or one secret per `vercel.targets` entry |
@@ -1236,13 +1236,11 @@ flowchart LR
 | `SERVER_USERNAME`     | `deploy-docker-compose.yml` (ssh/scp username)                       |
 | `DOCKER_USERNAME`     | `deploy-docker-compose.yml` (ghcr.io + Docker Hub login on the server; optional, skipped when empty) |
 | `DOCKER_PASSWORD`     | `deploy-docker-compose.yml` (ghcr.io + Docker Hub login on the server; optional, skipped when empty) |
-| `GH_TOKEN`            | optional PAT for private packages / cross-repo registry access: ghcr login + `github_token` build secret in `publish-docker-on-tag.yml` / `preview.yml`, packages API (prerelease cleanup) and the tag-workflow dispatch in `bump-version.yml`, `deploy-on-release.yml` (image check), `preview-cleanup.yml` (image deletion). falls back to `GITHUB_TOKEN` |
+| `GH_TOKEN`            | optional PAT for private packages / cross-repo registry access: ghcr login + `github_token` build secret in `publish-docker-on-tag.yml` / `preview.yml`, packages API in `bump-version.yml` (prerelease cleanup), `deploy-on-release.yml` (image check), `preview-cleanup.yml` (image deletion). falls back to `GITHUB_TOKEN` |
 | `DOKPLOY_API_KEY`     | `deploy.yml` / `deploy-on-release.yml` (dokploy targets), `preview.yml`, `preview-cleanup.yml` |
 | `SSH_PRIVATE_KEY`, `SERVER_USERNAME` | also `preview.yml` (`previews.seed`) and `preview-cleanup.yml` (`previews.cleanup_command`) |
 
 all workflows use the auto-provided `GITHUB_TOKEN` — no PAT required. set `GH_TOKEN` when images live in private packages the repo's `GITHUB_TOKEN` can't reach (e.g. packages pushed by a PAT or owned by another repo); forward it via `workflow_call` (`secrets: inherit` or `GH_TOKEN: ${{ secrets.GH_TOKEN }}`).
-
-runs started by `GITHUB_TOKEN` raise no `workflow_run` events, so `bump-version.yml` dispatches the tag workflows with `GH_TOKEN` when it is set. a repo whose own workflow is chained with `on: workflow_run` on the tag workflows (e.g. a release orchestrator after `publish-docker-on-tag.yml`) needs `GH_TOKEN`, a PAT with Actions write on the repo (fine-grained) or the `repo` scope (classic); without it that workflow never starts. a `GH_TOKEN` set only for packages must gain that permission, or the dispatch fails.
 
 ## project structure
 
