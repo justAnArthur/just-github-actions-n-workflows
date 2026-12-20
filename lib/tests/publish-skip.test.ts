@@ -82,10 +82,18 @@ describe("publish workflows decide the skip before fetching", () => {
     expect(registry.run).toContain("https://npm.pkg.github.com")
     expect(registry.run).toMatch(/npmjs.*then access=public; else access=""/s)
 
+    // node comes before install and build, with no .npmrc of its own for bun to read
     const node = npmStep((s: any) => s.uses?.startsWith("actions/setup-node@"))
-    expect(node.with["registry-url"]).toBe("${{ steps.registry.outputs.url }}")
+    expect(node.with["node-version"]).toBe(24)
+    expect(node.with["registry-url"]).toBeUndefined()
+    const names = wf.jobs["publish-npm"].steps.map((s: any) => s.name)
+    expect(names.indexOf("Setup Node")).toBeLessThan(names.indexOf("Install dependencies"))
 
     const publish = npmStep("Publish to npm")
+    // the token reaches npm through a userconfig of the publish step's own
+    expect(publish.run).toContain('export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/publish.npmrc"')
+    expect(publish.run).toContain('echo "//${REGISTRY#*://}/:_authToken=\\${NODE_AUTH_TOKEN}" > "$NPM_CONFIG_USERCONFIG"')
+    expect(publish.run.indexOf("NPM_CONFIG_USERCONFIG")).toBeLessThan(publish.run.indexOf("npm view"))
     expect(publish.env.NODE_AUTH_TOKEN).toBe("${{ steps.registry.outputs.github == 'true' && github.token || secrets.NPM_TOKEN }}")
     // --access only when there is one: publishConfig's, or npmjs's public
     expect(publish.run).toContain('[[ -n "$ACCESS" ]] && args+=(--access "$ACCESS")')
