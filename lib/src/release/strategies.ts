@@ -11,7 +11,7 @@ import { compareSemver } from "../version/compare-semver"
 import { parseSemver } from "../version/parse-semver"
 import { readCommitRange, type CommitRecord } from "./commits"
 import { planCascade, readDependencies, type DependencyUpdate } from "./cascade"
-import { detectUnitBumps } from "./detect"
+import { detectUnitBumps, type UnitBumps } from "./detect"
 import { planUnitRelease, type PlannedRelease, type ReleaseReason } from "./plan"
 import { buildUnits, unitOf, type LocatedManifest, type ReleaseUnit } from "./units"
 
@@ -98,15 +98,20 @@ export async function withCascade<M extends LocatedManifest>(
 
 // --- push: the pushed commits decide ---
 
+// the units the commits release in this repo: its manifests, groups and path detection setting
+export function detectInContext<M extends LocatedManifest>(ctx: ReleaseContext<M>, commits: CommitRecord[]): UnitBumps<M> {
+  return detectUnitBumps(commits, ctx.manifests, ctx.units, {
+    rootDir: ctx.rootDir,
+    pathDetection: ctx.settings.release?.path_detection
+  })
+}
+
 export function planPush<M extends LocatedManifest>(
   ctx: ReleaseContext<M>,
   commits: CommitRecord[],
   channel: string | undefined
 ): { plan: PlannedRelease<M>[]; unversioned: M[] } {
-  const { bumps, reasons, unversioned } = detectUnitBumps(commits, ctx.manifests, ctx.units, {
-    rootDir: ctx.rootDir,
-    pathDetection: ctx.settings.release?.path_detection
-  })
+  const { bumps, reasons, unversioned } = detectInContext(ctx, commits)
   const plan = [...bumps].map(([unit, level]) =>
     planUnitRelease(unit, level, channel, [...(reasons.get(unit) ?? [])] as ReleaseReason[]))
   return { plan, unversioned }
@@ -148,10 +153,7 @@ export async function planStable<M extends LocatedManifest>(
     const last = await unitLastStable(unit, ctx.rootDir)
     if (!last.commit) log.info(`${unit.name}: never released as stable, reading its whole history`)
     const commits = await readCommitRange(last.commit ? `${last.commit}..HEAD` : "HEAD", ctx.rootDir)
-    const { bumps, reasons } = detectUnitBumps(commits, ctx.manifests, ctx.units, {
-      rootDir: ctx.rootDir,
-      pathDetection: ctx.settings.release?.path_detection
-    })
+    const { bumps, reasons } = detectInContext(ctx, commits)
     const level = bumps.get(unit)
     if (level === undefined) {
       log.info(`${unit.name}: no version bump needed (${commits.length} commit(s) since last stable)`)

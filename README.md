@@ -1026,6 +1026,22 @@ members are folders from the repo root, manifest paths or manifest names. a memb
 
 **cascade.** releasing a package also releases the packages in the repo that depend on it, when their range no longer admits the new version: npm dependencies of any kind and cargo dependencies with a `version` requirement. they get a patch bump and the range is rewritten in its own form (`^0.1.0` → `^0.2.0`, `workspace:~1.2.0` → `workspace:~1.3.0`, cargo `"0.1"` → `"0.2.0"`), repeated for their dependents. `workspace:*` / `workspace:^` follow the workspace (pinned at publish) and never cascade; `file:`, `link:`, git and dist-tag specs are left alone. cargo `{ workspace = true }` dependencies are not followed yet.
 
+**what would this push release?** the `plan-release` action answers it without releasing anything, with the code the bump itself reads commits with (scopes, path detection, groups, `[skip bump]`, `!` and `BREAKING CHANGE`). use it in a PR check instead of parsing commit messages yourself:
+
+```yaml
+- uses: actions/checkout@v4
+  with: { fetch-depth: 0 }
+- id: plan
+  uses: justAnArthur/just-github-actions-n-workflows/actions/plan-release@main
+  with:
+    base: HEAD^1   # head defaults to HEAD
+# steps.plan.outputs.plan: [{"unit":"seo","members":["@org/seo"],"level":"major"}]
+```
+
+a pull_request checkout is GitHub's test merge, so `HEAD^1` is the base branch tip and `fetch-depth: 0` makes it readable (`base.sha` can be older and pulls in other people's commits). on a `pull_request` event the plan also reads the merge commit the push will carry (`Merge pull request #n from …` plus the PR title), and plans nothing when that says `[skip bump]`; so it assumes the PR is merged with a merge commit (a squash merge releases from the squash title only).
+
+one entry per unit the bump would release (`level` is `patch`, `minor` or `major`); the same JSON is printed on stdout. dependents the [cascade](#release-groups-path-detection-and-cascade) would release at patch are not listed. from the command line: `PLAN_BASE=<sha> bun run actions/plan-release/src/index.ts`.
+
 runs of pushes that land close together (several merges in a row) don't race: each run bumps from the branch tip rather than its pushed commit, and starts over from the new tip when another bump commit lands before its push (up to 5 times). no `concurrency` group is needed — GitHub would cancel all but one waiting run, and their pushes would release nothing.
 
 after a stable promotion (`bump_to_calculated_stable`), only the ghcr.io images of the promoted prerelease channel (the channel of the version being promoted, else `bump_prerelease_channel`) and of the same major are deleted — promoting `5.2.0-canary.3` to `5.2.0` removes `5.x` canary images and keeps `6.0.0-beta.4`. to pin images the cleanup must never delete (a customer frozen on an old prerelease), list them in `release.retain` as `<image-name>:<tag>`; a version carrying a retained tag is kept and the run logs it:
@@ -1090,6 +1106,7 @@ each action is a composite GitHub Action in `actions/` with its own `action.yml`
 | `actions/generate-release-notes` | markdown release notes between tags               | `tag_name`, `root_dir`                                        |
 | `actions/get-dockerfile-path`    | resolve dockerfile from module metadata           | `tag_name`                                                    |
 | `actions/ghcr-images`            | wait for images on ghcr.io, or delete tags by prefix | `mode`, `images`, `token`, `tag_prefix`                    |
+| `actions/plan-release`           | dry run of the bump: which units `base..head` would release, at which level | `base`, `head`                          |
 | `actions/pin-workspace-versions` | rewrite `workspace:` deps to sibling versions     | `dir`                                                         |
 | `actions/publish-crates`         | publish a crate to crates.io after its workspace path dependencies | `dir`, `dry_run`                  |
 | `actions/prepare-docker-meta`    | prepare docker image metadata from a git tag      | `tag_name`, `dockerfile`, `context`                           |

@@ -106,6 +106,13 @@
         "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*",
       },
     },
+    "actions/plan-release": {
+      "name": "@justanarthur/step-plan-release",
+      "version": "1.0.0",
+      "dependencies": {
+        "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*",
+      },
+    },
     "actions/prepare-docker-meta": {
       "name": "@justanarthur/step-prepare-docker-meta",
       "version": "1.0.1",
