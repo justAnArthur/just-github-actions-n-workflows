@@ -531,6 +531,7 @@ modules:
 | `release.branches.<branch>`           | string   | channel a push to that branch releases on: `stable` or a prerelease id (`canary`, `beta`, …); the key may be a glob (`versions/**`). unlisted branches keep the channel of the manifest's current version. see [release branches other than main](#release-branches-other-than-main) |
 | `release.groups.<group>`              | list     | manifests that always share one version: folders from the repo root (`ts/claude-code`) or manifest names; any mix of manifest types. see [release groups, path detection and cascade](#release-groups-path-detection-and-cascade) |
 | `release.path_detection`              | string   | `groups` (default): a change under a group member's folder bumps the group without a matching scope; `all`: every package; `off`: scopes only |
+| `release.retain`                      | list     | images the cleanup after a stable promotion never deletes: `<image-name>:<tag>` entries, the image name as ghcr names it (`just-agents-controller:1.0.0-rc.48`). a malformed entry, or an image no manifest builds, fails the run. see [release groups, path detection and cascade](#release-groups-path-detection-and-cascade) |
 | `vercel.targets.<name>.hook_secret`   | string   | **required.** name of the repo secret holding this target's deploy hook URL |
 | `vercel.targets.<name>.channels`      | list     | release channels that deploy here: `stable` and/or prerelease ids (`beta`, `rc`, …). default: `[stable]` |
 | `vercel.targets.<name>.packages`      | list     | package names that deploy here. default: any package    |
@@ -1027,7 +1028,15 @@ members are folders from the repo root, manifest paths or manifest names. a memb
 
 runs of pushes that land close together (several merges in a row) don't race: each run bumps from the branch tip rather than its pushed commit, and starts over from the new tip when another bump commit lands before its push (up to 5 times). no `concurrency` group is needed — GitHub would cancel all but one waiting run, and their pushes would release nothing.
 
-after a stable promotion (`bump_to_calculated_stable`), only the ghcr.io images of the promoted prerelease channel (the channel of the version being promoted, else `bump_prerelease_channel`) and of the same major are deleted — promoting `5.2.0-canary.3` to `5.2.0` removes `5.x` canary images and keeps `6.0.0-beta.4`.
+after a stable promotion (`bump_to_calculated_stable`), only the ghcr.io images of the promoted prerelease channel (the channel of the version being promoted, else `bump_prerelease_channel`) and of the same major are deleted — promoting `5.2.0-canary.3` to `5.2.0` removes `5.x` canary images and keeps `6.0.0-beta.4`. to pin images the cleanup must never delete (a customer frozen on an old prerelease), list them in `release.retain` as `<image-name>:<tag>`; a version carrying a retained tag is kept and the run logs it:
+
+```yaml
+# .justactions.yml
+release:
+  retain:
+    - just-agents-controller:1.0.0-rc.48
+    - justanarthur-just-agents:1.0.0-rc.27
+```
 
 ### how modules work
 

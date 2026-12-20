@@ -2,6 +2,7 @@ import { realpath } from "node:fs/promises"
 import { exec } from "../exec"
 import { findLastStable } from "../git/get-commits-from-the-last-stable"
 import { versionFromTag } from "../git/tag-utils"
+import { assertRetainedImagesExist } from "../ghcr/delete-canary-images"
 import { log } from "../github"
 import { findManifests, findManifestsByScope } from "../manifests/discovery"
 import { loadSettings, type Settings } from "../settings"
@@ -35,6 +36,7 @@ export async function loadReleaseContext(dir: string): Promise<ReleaseContext> {
   const rootDir = await gitRoot(realDir)
   const manifests = await findManifests<LocatedManifest>(realDir)
   const settings = await loadSettings(dir)
+  assertRetainedImagesExist(settings.release?.retain, manifests.map((m) => m.name))
   let units: ReleaseUnit[]
   try {
     units = buildUnits(manifests, settings.release?.groups, rootDir)

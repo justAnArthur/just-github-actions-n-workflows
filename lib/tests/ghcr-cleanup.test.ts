@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { deleteImagesWithTagPrefix, deletePrereleaseImages, isCleanupTag } from "../src/ghcr/delete-canary-images"
+import { parseSettingsYaml } from "../src/settings"
+import { deleteImagesWithTagPrefix, assertRetainedImagesExist, deletePrereleaseImages, isCleanupTag, manifestNameToImageName, retainedTags } from "../src/ghcr/delete-canary-images"
 
 describe("isCleanupTag", () => {
   test("matches the promoted channel only", () => {
@@ -51,6 +52,81 @@ describe("deletePrereleaseImages", () => {
 
     expect(count).toBe(2)
     expect(deleted).toEqual(["1", "2"])
+  })
+})
+
+describe("retained images", () => {
+  const realFetch = globalThis.fetch
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  test("retainedTags picks the entries of one image", () => {
+    const retain = ["ctl:1.0.0-rc.48", "ctl-extra:1.0.0-rc.1", "app:1.0.0-rc.27"]
+    expect(retainedTags(retain, "ctl")).toEqual(["1.0.0-rc.48"])
+    expect(retainedTags(undefined, "ctl")).toEqual([])
+  })
+
+  test("a version carrying a retained tag survives the promotion cleanup", async () => {
+    const versions = [
+      { id: 1, name: "a", metadata: { container: { tags: ["1.0.0-rc.48"] } } },
+      { id: 2, name: "b", metadata: { container: { tags: ["1.0.0-rc.49"] } } },
+      { id: 3, name: "c", metadata: { container: { tags: ["1.0.0-rc.27", "1.0.0-rc.50"] } } }
+    ]
+    const deleted: string[] = []
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        deleted.push(url.split("/").pop()!)
+        return new Response(null, { status: 204 })
+      }
+      return Response.json(versions)
+    }) as typeof fetch
+
+    const count = await deletePrereleaseImages("o", "r/ctl", "t", {
+      channel: "rc",
+      major: 1,
+      retain: ["1.0.0-rc.48", "1.0.0-rc.27"]
+    })
+
+    expect(count).toBe(1)
+    expect(deleted).toEqual(["2"])
+  })
+})
+
+describe("release.retain end to end", () => {
+  const realFetch = globalThis.fetch
+  afterEach(() => {
+    globalThis.fetch = realFetch
+  })
+
+  test("a retained rc image from .justactions.yml survives the promotion cleanup", async () => {
+    const settings = parseSettingsYaml("release:\n  retain:\n    - just-agents-controller:1.0.0-rc.48\n")
+    const imageName = manifestNameToImageName("@just-agents/controller")
+    const versions = [
+      { id: 1, name: "a", metadata: { container: { tags: ["1.0.0-rc.48"] } } },
+      { id: 2, name: "b", metadata: { container: { tags: ["1.0.0-rc.49"] } } }
+    ]
+    const deleted: string[] = []
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        deleted.push(url.split("/").pop()!)
+        return new Response(null, { status: 204 })
+      }
+      return Response.json(versions)
+    }) as typeof fetch
+
+    await deletePrereleaseImages("o", `r/${imageName}`, "t", {
+      channel: "rc",
+      major: 1,
+      retain: retainedTags(settings.release?.retain, imageName)
+    })
+
+    expect(deleted).toEqual(["2"])
+  })
+
+  test("an entry for an image no manifest builds throws, naming the valid ones", () => {
+    expect(() => assertRetainedImagesExist(["ghost:1.0.0-rc.1"], ["@just-agents/controller"])).toThrow("just-agents-controller")
+    expect(() => assertRetainedImagesExist(["just-agents-controller:1.0.0-rc.1"], ["@just-agents/controller"])).not.toThrow()
   })
 })
 
