@@ -7,6 +7,7 @@ import {
   normalizeOn,
   parseTagList,
   planDispatch,
+  pushTagTriggers,
   takesTag
 } from "../src/workflow-dispatch"
 
@@ -37,6 +38,17 @@ describe("takesTag", () => {
     expect(takesTag({ file: "x.yml", on: normalizeOn({ push: { tags: ["**@*"] } }) })).toBe(false)
     expect(takesTag({ file: "x.yml", on: normalizeOn({ workflow_dispatch: null }) })).toBe(false)
     expect(takesTag({ file: "x.yml", on: normalizeOn({ workflow_dispatch: { inputs: { env: {} } } }) })).toBe(false)
+  })
+})
+
+describe("pushTagTriggers", () => {
+  test("names the workflows that still start on a tag push", () => {
+    const workflows = [
+      { file: "a.yml", on: normalizeOn({ push: { tags: ["**@*"] }, workflow_dispatch: { inputs: { tag: {} } } }) },
+      { file: "b.yml", on: normalizeOn({ push: { branches: ["main"] } }) },
+      { file: "c.yml", on: normalizeOn({ workflow_dispatch: { inputs: { tag: {} } } }) }
+    ]
+    expect(pushTagTriggers(workflows)).toEqual(["a.yml"])
   })
 })
 

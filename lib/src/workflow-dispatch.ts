@@ -29,6 +29,12 @@ export function normalizeOn(on: unknown): Record<string, any> {
   return {}
 }
 
+// workflows that still start on a tag push: with dispatch the only way a tag workflow
+// starts, such a trigger would start it a second time
+export function pushTagTriggers(workflows: TagWorkflow[]): string[] {
+  return workflows.filter((w) => w.on.push?.tags !== undefined).map((w) => w.file)
+}
+
 // a tag workflow is any workflow that can be dispatched with a `tag` input
 export function takesTag(workflow: TagWorkflow): boolean {
   return "tag" in (workflow.on.workflow_dispatch?.inputs ?? {})
