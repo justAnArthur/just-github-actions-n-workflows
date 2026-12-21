@@ -8,8 +8,8 @@
 # MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD (portal token), MAVEN_GPG_PRIVATE_KEY,
 # MAVEN_GPG_PASSPHRASE. it comes with the first JVM consumer.
 #
-# it is dispatched for every release tag like the other tag workflows, and skips,
-# with a log line, a tag whose annotation doesn't name "maven". for a maven tag
+# bump-version dispatches it only for tags whose annotation names "maven"
+# (RELEASE_TARGET below); run by hand, it skips, with a log line, any other tag. for a maven tag
 # it only says what it would publish.
 # ---
 
