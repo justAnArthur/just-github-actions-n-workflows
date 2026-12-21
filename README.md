@@ -128,7 +128,7 @@ the most reliable option right now. each workflow file in `workflows/` is self-c
 
    | workflow                          | secrets (in addition to auto `GITHUB_TOKEN`)               |
    |-----------------------------------|-------------------------------------------------------------|
-   | `bump-version.yml`                | (none — needs `actions: write`, already granted in the file); optional `GH_TOKEN` |
+   | `bump-version.yml`                | (none — needs `actions: write`, already granted in the file); optional `GH_TOKEN`; optional `RELEASE_DEPLOY_KEY` (push to a protected branch) |
    | `publish-npm-on-tag.yml`          | `NPM_TOKEN` (not for `npm.pkg.github.com`, which uses `GITHUB_TOKEN`) |
    | `publish-docker-on-tag.yml`       | optional `NPM_TOKEN` (as a BuildKit secret via `docker.secrets`); optional `GH_TOKEN` |
    | `deploy-vercel-on-tag.yml`        | `VERCEL_DEPLOY_HOOK_URL`, or one secret per `vercel.targets` entry |
@@ -975,6 +975,7 @@ so the last step of `bump-version.yml` runs the `dispatch-tag-workflows` action 
 - **copies are covered.** a copy of a tag workflow under another file name is dispatched like the original, as long as it keeps the `workflow_dispatch` `tag` input. narrowing its `push.tags` (e.g. `@myorg/api@*`) narrows what gets dispatched.
 - **only workflows that filter on tags count.** an unfiltered `on: push` CI workflow is not started for release tags.
 - **tags you push by hand** (e.g. the first release) still trigger the workflows the normal way — dispatch only covers tags bump-version created, so nothing runs twice.
+- **protected `main` on a personal repo.** a ruleset there can't let the GitHub Actions app bypass, but a deploy key can. add a write deploy key to the repo, put its private half in the `RELEASE_DEPLOY_KEY` secret (passed to the `bump-version.yml` call with `secrets: inherit`), and let deploy keys bypass the ruleset. the bump commit and tags are then pushed over SSH, and pushes made with a deploy key do start workflows: the tag workflows start by themselves and the dispatch step is skipped, so nothing runs twice.
 - **a failed dispatch fails the bump job** with the tag and workflow named; re-run the tag workflow from the Actions tab with that tag as input.
 
 ### release branches other than main
