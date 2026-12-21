@@ -1,7 +1,6 @@
 import { getEnv, getRequiredEnv, log, setOutput } from "@justanarthur/just-github-actions-n-workflows-lib/github"
 import { boolFromEnv, clientFromEnv, deployAndReport, timeoutMsFromEnv, waitAndReport } from "@justanarthur/just-github-actions-n-workflows-lib/dokploy/action"
-import { findComposeByName } from "@justanarthur/just-github-actions-n-workflows-dokploy"
-import { mergeEnv } from "@justanarthur/just-github-actions-n-workflows-dokploy"
+import { findComposeByName, mergeEnv } from "@justanarthur/just-github-actions-n-workflows-dokploy"
 
 const mode = getRequiredEnv("DOKPLOY_MODE").trim()
 const environmentId = getRequiredEnv("DOKPLOY_ENVIRONMENT_ID")

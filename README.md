@@ -472,7 +472,7 @@ for CI, `status --check` exits 1 unless every installed workflow is exactly what
 
 ## Dokploy package
 
-`@justanarthur/just-github-actions-n-workflows-dokploy` is the Dokploy API client (`createDokployClient`, `findComposeByName`, `triggerDeployment`, `waitForDeployment`, `latestDeployment`) and the compose env helpers (`parseEnvLines`, `mergeEnv`, `dropEnvKeys`) that the Dokploy actions use. it has no dependencies and runs on Node and Bun. env text is read as Dokploy reads it (dotenv), so quoted values may span lines.
+`@justanarthur/just-github-actions-n-workflows-dokploy` is the Dokploy API client (`createDokployClient`, `findComposeByName`, `triggerDeployment`, `waitForDeployment`, `latestDeployment`) and the compose env helpers (`parseEnvLines`, `mergeEnv`, `dropEnvKeys`) that the Dokploy actions use. it has no dependencies and runs on Node and Bun. env text is read as Dokploy reads it (dotenv), so quoted values may span lines. `mergeEnv` throws on an update line that is neither blank, a comment nor an assignment dotenv reads, or whose unclosed quote would cut the value; `dropEnvKeys` throws on a key name dotenv could not read. lines already in the env are kept as they are.
 
 it is published to GitHub Packages:
 
