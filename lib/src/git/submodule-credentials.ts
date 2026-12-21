@@ -23,10 +23,14 @@ export function submoduleGitConfig(urls: string[], cred: SubmoduleCredential): [
       entries.push([`url.git@github.com:${repo}.git.insteadOf`, url])
     }
   }
-  if (!cred.token && cred.sshKeyPath && entries.length > 0) {
-    entries.push(["core.sshCommand", `ssh -i ${cred.sshKeyPath} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new`])
-  }
   return entries
+}
+
+// the ssh command that uses the mirror's deploy key. it is never job-wide: it goes to the
+// submodule clone with `git -c` and to each submodule's own config, so the parent's origin
+// keeps the key of actions/checkout
+export function submoduleSshCommand(sshKeyPath: string): string {
+  return `ssh -i ${sshKeyPath} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new`
 }
 
 // the lines to append to $GITHUB_ENV for these entries, after `existing` GIT_CONFIG_* ones

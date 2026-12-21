@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   dispatchWorkflow,
@@ -180,3 +181,12 @@ describe("tag workflow filters", () => {
   }
 })
 
+
+describe("bump-version.yml dispatch", () => {
+  test("the dispatch step is skipped when a deploy key pushes, which starts the tag workflows itself", () => {
+    const wf = Bun.YAML.parse(readFileSync(join(TEMPLATES, "bump-version.yml"), "utf-8")) as any
+    const step = wf.jobs["bump-version"].steps.find((s: any) => s.name === "Dispatch tag-triggered workflows")
+    expect(wf.jobs["bump-version"].env.RELEASE_PUSH_BY_KEY).toBe("${{ secrets.RELEASE_DEPLOY_KEY != '' }}")
+    expect(step.if).toContain("env.RELEASE_PUSH_BY_KEY != 'true'")
+  })
+})
