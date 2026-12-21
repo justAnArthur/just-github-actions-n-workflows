@@ -243,7 +243,7 @@ jobs:
             echo "github=$github"
             echo "scope=$scope"
           } >> "$GITHUB_OUTPUT"
-          echo "publishing to $registry (access ${access:-the registry's default})"
+          echo "publishing to $registry (access ${access:-the registry default})"
 
       # provenance needs npmjs and a public source repository: npm rejects it for a private one
       - name: Check provenance
