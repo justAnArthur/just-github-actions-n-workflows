@@ -29,10 +29,11 @@ export function normalizeOn(on: unknown): Record<string, any> {
   return {}
 }
 
-// workflows that still start on a tag push: with dispatch the only way a tag workflow
-// starts, such a trigger would start it a second time
+// tag workflows that still start on a tag push: with dispatch the only way a tag workflow
+// starts, such a trigger would start it a second time. a workflow without a `tag` input
+// isn't a tag workflow, and its own tag trigger is none of the release's business
 export function pushTagTriggers(workflows: TagWorkflow[]): string[] {
-  return workflows.filter((w) => w.on.push?.tags !== undefined).map((w) => w.file)
+  return workflows.filter((w) => takesTag(w) && w.on.push?.tags !== undefined).map((w) => w.file)
 }
 
 // a tag workflow is any workflow that can be dispatched with a `tag` input

@@ -50,6 +50,11 @@ describe("pushTagTriggers", () => {
     ]
     expect(pushTagTriggers(workflows)).toEqual(["a.yml"])
   })
+
+  test("leaves a workflow without a tag input alone, whatever its tag trigger", () => {
+    const ci = { file: "ci.yml", on: normalizeOn({ push: { tags: ["v*"] } }) }
+    expect(pushTagTriggers([ci])).toEqual([])
+  })
 })
 
 describe("planDispatch", () => {
