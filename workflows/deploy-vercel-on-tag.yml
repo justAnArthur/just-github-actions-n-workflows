@@ -80,6 +80,11 @@ on:
         description: "vercel deploy hook URL (single hook mode; not needed with vercel.targets)"
         required: false
 
+# the deploy target of a release tag this workflow serves ("all": every tag). bump-version
+# dispatches it only for tags whose annotation names the target
+env:
+  RELEASE_TARGET: vercel
+
 permissions:
   contents: read
 

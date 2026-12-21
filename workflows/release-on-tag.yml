@@ -37,6 +37,11 @@ on:
         type: string
         required: true
 
+# the deploy target of a release tag this workflow serves ("all": every tag). bump-version
+# dispatches it only for tags whose annotation names the target
+env:
+  RELEASE_TARGET: all
+
 permissions:
   contents: write
 

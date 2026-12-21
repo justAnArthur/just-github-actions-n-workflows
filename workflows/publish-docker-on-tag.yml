@@ -68,6 +68,11 @@ on:
         description: "optional PAT for private packages / cross-repo registry access (falls back to GITHUB_TOKEN)"
         required: false
 
+# the deploy target of a release tag this workflow serves ("all": every tag). bump-version
+# dispatches it only for tags whose annotation names the target
+env:
+  RELEASE_TARGET: docker
+
 permissions:
   contents: write
   packages: write

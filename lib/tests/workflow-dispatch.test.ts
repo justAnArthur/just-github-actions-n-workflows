@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
+import { publishOutputs } from "../src/git/deploy-targets"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
@@ -8,7 +9,9 @@ import {
   parseTagList,
   planDispatch,
   pushTagTriggers,
-  takesTag
+  selectByTarget,
+  takesTag,
+  undeclaredTargets
 } from "../src/workflow-dispatch"
 
 const TEMPLATES = join(import.meta.dir, "..", "..", "workflows")
@@ -54,6 +57,31 @@ describe("pushTagTriggers", () => {
   test("leaves a workflow without a tag input alone, whatever its tag trigger", () => {
     const ci = { file: "ci.yml", on: normalizeOn({ push: { tags: ["v*"] } }) }
     expect(pushTagTriggers([ci])).toEqual([])
+  })
+})
+
+describe("selection by target", () => {
+  const dispatchable = (file: string, target?: string) => ({
+    file, target, on: normalizeOn({ workflow_dispatch: { inputs: { tag: { required: true } } } })
+  })
+  const workflows = [dispatchable("npm.yml", "npm"), dispatchable("docker.yml", "docker"), dispatchable("release.yml", "all")]
+
+  test("starts the workflows of the tag's targets, plus the all ones", () => {
+    const { selected, skipped } = selectByTarget(workflows, ["npm"])
+    expect(selected.map((w) => w.file)).toEqual(["npm.yml", "release.yml"])
+    expect(skipped.map((w) => w.file)).toEqual(["docker.yml"])
+  })
+
+  test("a tag with no targets starts only the all ones", () => {
+    expect(selectByTarget(workflows, []).selected.map((w) => w.file)).toEqual(["release.yml"])
+  })
+
+  test("a tag without an annotation starts every tag workflow", () => {
+    expect(selectByTarget(workflows, null).selected).toHaveLength(3)
+  })
+
+  test("names a tag workflow that declares no known target", () => {
+    expect(undeclaredTargets([...workflows, dispatchable("x.yml"), dispatchable("y.yml", "pypi")])).toEqual(["x.yml", "y.yml"])
   })
 })
 
@@ -149,11 +177,35 @@ describe("tag workflows", () => {
     })
   }
 
+  test("every tag workflow declares a known target", async () => {
+    for (const dir of dirs) expect(undeclaredTargets(await loadWorkflows(dir))).toEqual([])
+    const targets = (await loadWorkflows(TEMPLATES)).filter(takesTag).map((w) => [w.file, w.target])
+    expect(Object.fromEntries(targets)).toEqual({
+      "deploy-on-release.yml": "docker",
+      "deploy-vercel-on-tag.yml": "vercel",
+      "publish-crates-on-tag.yml": "crates",
+      "publish-docker-on-tag.yml": "docker",
+      "publish-maven-central-on-tag.yml": "maven",
+      "publish-npm-on-tag.yml": "npm",
+      "publish-swift-mirror-on-tag.yml": "swift-mirror",
+      "release-on-tag.yml": "all"
+    })
+  })
+
   test("bump-version dispatches whenever tags were made, whoever pushed them", () => {
     const wf = Bun.YAML.parse(readFileSync(join(TEMPLATES, "bump-version.yml"), "utf-8")) as any
     const step = wf.jobs["bump-version"].steps.find((s: any) => s.name === "Dispatch tag-triggered workflows")
     expect(step.if).not.toContain("RELEASE_DEPLOY_KEY")
     expect(step.if).not.toContain("RELEASE_PUSH_BY_KEY")
     expect(wf.jobs["bump-version"].env).toBeUndefined()
+  })
+})
+
+describe("publishOutputs", () => {
+  test("one publish_<target> flag per deploy target", () => {
+    expect(publishOutputs(["npm", "swift-mirror"])).toEqual({
+      publish_npm: "true", publish_docker: "false", publish_vercel: "false",
+      publish_crates: "false", publish_swift_mirror: "true", publish_maven: "false"
+    })
   })
 })

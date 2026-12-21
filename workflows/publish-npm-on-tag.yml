@@ -88,6 +88,11 @@ on:
         description: "npm registry publish token; not needed for npm.pkg.github.com"
         required: false
 
+# the deploy target of a release tag this workflow serves ("all": every tag). bump-version
+# dispatches it only for tags whose annotation names the target
+env:
+  RELEASE_TARGET: npm
+
 permissions:
   contents: write
   # npm.pkg.github.com: the job's GITHUB_TOKEN publishes there

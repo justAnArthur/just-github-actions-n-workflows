@@ -88,6 +88,11 @@ on:
       SWIFT_MIRROR_TOKEN:
         required: false
 
+# the deploy target of a release tag this workflow serves ("all": every tag). bump-version
+# dispatches it only for tags whose annotation names the target
+env:
+  RELEASE_TARGET: swift-mirror
+
 permissions:
   contents: read
 
