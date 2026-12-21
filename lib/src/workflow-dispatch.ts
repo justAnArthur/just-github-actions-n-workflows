@@ -1,9 +1,12 @@
 import { readdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
+import { ALL_TARGETS, DEPLOY_TARGETS, RELEASE_TARGET_ENV } from "./git/deploy-targets"
 
 export type TagWorkflow = {
   file: string
   on: Record<string, any>
+  // `env.RELEASE_TARGET` of the file: the deploy target it serves, or "all"
+  target?: string
 }
 
 export type DispatchPlan = {
@@ -36,6 +39,27 @@ export function pushTagTriggers(workflows: TagWorkflow[]): string[] {
   return workflows.filter((w) => takesTag(w) && w.on.push?.tags !== undefined).map((w) => w.file)
 }
 
+// tag workflows that declare no known target (a deploy target or "all"): dispatch can't
+// tell which tags they serve
+export function undeclaredTargets(workflows: TagWorkflow[]): string[] {
+  const known: string[] = [...DEPLOY_TARGETS, ALL_TARGETS]
+  return workflows.filter(takesTag).filter((w) => !known.includes(w.target ?? "")).map((w) => w.file)
+}
+
+// the tag workflows a tag starts: those serving one of its deploy targets, plus the "all" ones
+export function selectByTarget(
+  workflows: TagWorkflow[],
+  deployTargets: string[]
+): { selected: TagWorkflow[]; skipped: TagWorkflow[] } {
+  const selected: TagWorkflow[] = []
+  const skipped: TagWorkflow[] = []
+  for (const w of workflows.filter(takesTag)) {
+    const serves = w.target === ALL_TARGETS || deployTargets.includes(w.target ?? "")
+    ;(serves ? selected : skipped).push(w)
+  }
+  return { selected, skipped }
+}
+
 // a tag workflow is any workflow that can be dispatched with a `tag` input
 export function takesTag(workflow: TagWorkflow): boolean {
   return "tag" in (workflow.on.workflow_dispatch?.inputs ?? {})
@@ -65,7 +89,7 @@ export async function loadWorkflows(dir: string): Promise<TagWorkflow[]> {
   for (const file of entries.filter((f) => /\.ya?ml$/.test(f)).sort()) {
     try {
       const doc = Bun.YAML.parse(await readFile(join(dir, file), "utf8")) as any
-      workflows.push({ file, on: normalizeOn(doc?.on ?? doc?.true) })
+      workflows.push({ file, on: normalizeOn(doc?.on ?? doc?.true), target: doc?.env?.[RELEASE_TARGET_ENV] })
     } catch {
       // an unparseable file can't be a running workflow either
     }

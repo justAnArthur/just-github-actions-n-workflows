@@ -2,6 +2,7 @@ import { getRequiredEnv, log, setOutput } from "@justanarthur/just-github-action
 import { cleanTagRef, isPrerelease, prereleaseChannel, moduleFromTag, versionFromTag } from "@justanarthur/just-github-actions-n-workflows-lib/git/tag-utils"
 import { exec } from "@justanarthur/just-github-actions-n-workflows-lib/exec"
 import { readTagAnnotation } from "@justanarthur/just-github-actions-n-workflows-lib/git/tag-n-push"
+import { publishOutputs } from "@justanarthur/just-github-actions-n-workflows-lib/git/deploy-targets"
 import { dockerBuildFor, loadSettings, validateDockerBuild } from "@justanarthur/just-github-actions-n-workflows-lib/settings"
 
 log.group("resolve-tag-meta")
@@ -46,12 +47,7 @@ const deployTargets = annotation?.deployTargets ?? []
 log.info(`deploy targets: ${deployTargets.length > 0 ? deployTargets.join(", ") : "(none — legacy tag or no annotation)"}`)
 
 setOutput("deploy_targets", JSON.stringify(deployTargets))
-setOutput("publish_npm", String(deployTargets.includes("npm")))
-setOutput("publish_docker", String(deployTargets.includes("docker")))
-setOutput("publish_vercel", String(deployTargets.includes("vercel")))
-setOutput("publish_crates", String(deployTargets.includes("crates")))
-setOutput("publish_swift_mirror", String(deployTargets.includes("swift-mirror")))
-setOutput("publish_maven", String(deployTargets.includes("maven")))
+for (const [name, value] of Object.entries(publishOutputs(deployTargets))) setOutput(name, value)
 setOutput("has_annotation", String(annotation !== null))
 
 // build settings from .justactions.yml; secrets in them stay templates

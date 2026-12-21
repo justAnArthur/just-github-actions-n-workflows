@@ -1,3 +1,4 @@
+import { readTagAnnotation } from "@justanarthur/just-github-actions-n-workflows-lib/git/tag-n-push"
 import { getEnv, getRequiredEnv, log, setOutput } from "@justanarthur/just-github-actions-n-workflows-lib/github"
 import {
   dispatchWorkflow,
@@ -5,7 +6,9 @@ import {
   parseTagList,
   planDispatch,
   pushTagTriggers,
-  takesTag
+  selectByTarget,
+  takesTag,
+  undeclaredTargets
 } from "@justanarthur/just-github-actions-n-workflows-lib/workflow-dispatch"
 
 log.group("dispatch-tag-workflows")
@@ -31,10 +34,29 @@ if (tags.length === 0) {
     process.exit(1)
   }
 
+  const undeclared = undeclaredTargets(workflows)
+  if (undeclared.length > 0) {
+    for (const file of undeclared) log.error(`${file} takes a tag but declares no target — add \`env: { RELEASE_TARGET: <npm|docker|vercel|crates|swift-mirror|maven|all> }\``)
+    log.groupEnd()
+    process.exit(1)
+  }
+
   for (const tag of tags) {
-    const triggered = workflows.filter(takesTag)
+    // the targets are read once per tag, with the parser resolve-tag-meta uses
+    // the bump created and annotated every tag it passes here: no annotation means the read failed
+    const annotation = await readTagAnnotation(tag)
+    if (!annotation) {
+      log.error(`${tag}: no deploy-target annotation found (the tag is missing, or was created without one) — its tag workflows were not started; run them by hand with the tag as input`)
+      failures++
+      continue
+    }
+    const { selected: triggered, skipped } = selectByTarget(workflows, annotation.deployTargets)
+    log.info(
+      `${tag}: targets ${annotation.deployTargets.join(", ") || "(none)"}; ` +
+      `skipped ${skipped.map((w) => w.file).join(", ") || "(none)"}`
+    )
     if (triggered.length === 0) {
-      log.info(`${tag}: no installed workflow takes a tag input`)
+      log.info(`${tag}: no installed workflow serves it`)
       continue
     }
 

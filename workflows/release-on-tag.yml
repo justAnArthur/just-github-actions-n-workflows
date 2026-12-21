@@ -37,6 +37,11 @@ on:
         type: string
         required: true
 
+# the deploy target of a release tag this workflow serves ("all": every tag). bump-version
+# dispatches it only for tags whose annotation names the target
+env:
+  RELEASE_TARGET: all
+
 permissions:
   contents: write
 
@@ -46,17 +51,17 @@ jobs:
     timeout-minutes: 10
 
     steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+
       - name: Resolve tag metadata
         id: meta
         uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-tag-meta@main
         with:
           tag: ${{ inputs.tag }}
-
-      - name: Checkout repo
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.meta.outputs.tag }}
-          fetch-depth: 0
 
       - name: Fetch all tags
         uses: justAnArthur/just-github-actions-n-workflows/actions/fetch-tags@main

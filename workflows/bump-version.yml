@@ -31,8 +31,9 @@
 # the tag workflows (publish-npm-on-tag, publish-docker-on-tag, release-on-tag,
 # deploy-vercel-on-tag, and copies of them) have no push trigger: the only way
 # they start is dispatch. after tagging, this workflow dispatches every installed
-# workflow that declares a `workflow_dispatch` `tag` input, on the tag ref, with
-# the tag as that input. that's why it needs `actions: write` — a reusable-workflow
+# workflow that declares a `workflow_dispatch` `tag` input and serves one of the
+# tag's deploy targets (its `env.RELEASE_TARGET`, or `all`), on the tag ref, with
+# the tag as that input; a tag workflow without a declared target fails this step. that's why it needs `actions: write` — a reusable-workflow
 # caller must grant it too. it always runs, whoever pushed the tags (GitHub creates
 # no tag events for a push of more than three tags anyway). to republish a tag,
 # run its workflow by hand with the tag as input.

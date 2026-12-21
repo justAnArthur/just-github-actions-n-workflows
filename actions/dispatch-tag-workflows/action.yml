@@ -5,7 +5,9 @@ description: >
   starts nothing from tags pushed with the default GITHUB_TOKEN, and none at all
   for a push of more than three tags). Every workflow that declares a
   `workflow_dispatch` input named `tag` is started on the tag ref with the tag as
-  that input; each workflow's own gate skips tags that are not its own.
+  that input, but only when its `env.RELEASE_TARGET` names a deploy target of the tag's
+  annotation (or is `all`); a tag whose annotation can't be read fails the step. A tag workflow
+  that declares no known target fails the step. Each workflow still gates itself.
   Needs `actions: write`.
 
 inputs:
