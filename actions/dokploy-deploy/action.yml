@@ -52,7 +52,7 @@ runs:
 
     - name: Install dependencies
       shell: bash
-      run: bun install --frozen-lockfile
+      run: bun install --frozen-lockfile --production
       working-directory: ${{ github.action_path }}/../..
 
     - name: Deploy compose
