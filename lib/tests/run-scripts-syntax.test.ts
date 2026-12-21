@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test"
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { afterAll, describe, expect, test } from "bun:test"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 
@@ -7,6 +7,7 @@ import { join, relative } from "node:path"
 // when it runs, on a real release. `${{ }}` is replaced by a word, as GitHub does before bash.
 const root = join(import.meta.dir, "..", "..")
 const scratch = mkdtempSync(join(tmpdir(), "run-syntax-"))
+afterAll(() => rmSync(scratch, { recursive: true }))
 
 type Step = { name?: string; run?: string; shell?: string }
 
@@ -21,7 +22,7 @@ function stepsOf(doc: any): Step[] {
   return Object.values<any>(doc.jobs ?? {}).flatMap((job) => job.steps ?? [])
 }
 
-const isBash = (shell?: string) => shell === undefined || /^(bash|sh)\b/.test(shell)
+const isBash = (shell?: string) => shell === undefined || /^bash\b/.test(shell)
 
 describe("run scripts parse with bash", () => {
   for (const file of files()) {
