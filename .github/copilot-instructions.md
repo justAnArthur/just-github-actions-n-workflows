@@ -108,7 +108,7 @@ This is a **Bun workspace monorepo**. The root `package.json` defines:
 - **Actions must NOT depend on other actions** — all shared logic lives in `lib/`.
 - `tsconfig.json` must extend `../../tsconfig.base.json`.
 - Actions read inputs via environment variables (`process.env`) and write outputs via `setOutput()` from the lib.
-- Actions install dependencies from the workspace root: `bun install --frozen-lockfile` with `working-directory: ${{ github.action_path }}/../..`.
+- Actions install dependencies from the workspace root: `bun install --frozen-lockfile --production` with `working-directory: ${{ github.action_path }}/../..`.
 
 ### Workflows (`workflows/`)
 - **`workflows/` is the source of truth**. Never edit `.github/workflows/` directly.

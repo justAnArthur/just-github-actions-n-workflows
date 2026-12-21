@@ -100,8 +100,15 @@ describe("checkInstall: refs", () => {
 })
 
 describe("status --check", () => {
+  // oclif's Command.catch sets it, which would fail the whole run. only here: it keeps an
+  // already set code, so a reset before this test would hide the one it is meant to set
+  afterEach(() => {
+    process.exitCode = 0
+  })
+
   test("a missing lock fails", async () => {
     await expect(Status.run(["--check", "--cwd", TMP], join(import.meta.dir, ".."))).rejects.toThrow(/no workflows installed/)
+    expect(process.exitCode).toBe(1)
   })
 })
 
