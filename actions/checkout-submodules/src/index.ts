@@ -1,9 +1,9 @@
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import { appendFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { exec } from "@justanarthur/just-github-actions-n-workflows-lib/exec"
 import { getEnv, log } from "@justanarthur/just-github-actions-n-workflows-lib/github"
-import { gitConfigEnv, submoduleGitConfig, submoduleSshConfig } from "@justanarthur/just-github-actions-n-workflows-lib/git/submodule-credentials"
+import { gitConfigEnv, submoduleGitConfig, submoduleSshCommand } from "@justanarthur/just-github-actions-n-workflows-lib/git/submodule-credentials"
 
 log.group("checkout-submodules")
 
@@ -22,9 +22,6 @@ if (!existsSync(".gitmodules")) {
   if (!token && sshKey) {
     sshKeyPath = join(mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), "submodule-key-")), "id")
     writeFileSync(sshKeyPath, sshKey.endsWith("\n") ? sshKey : `${sshKey}\n`, { mode: 0o600 })
-    const sshDir = join(homedir(), ".ssh")
-    mkdirSync(sshDir, { recursive: true })
-    appendFileSync(join(sshDir, "config"), `\n${submoduleSshConfig(sshKeyPath)}`)
   }
 
   const entries = submoduleGitConfig(urls, { token, sshKeyPath })
@@ -48,7 +45,15 @@ if (!existsSync(".gitmodules")) {
   }
 
   await exec(["git", "submodule", "sync", "--recursive"])
-  await exec(["git", "submodule", "update", "--init", "--recursive"], { timeoutMs: 10 * 60_000 })
+  // the key is scoped to the submodules: `-c` reaches the clone processes, and each submodule's
+  // own config keeps it for the later push (the parent's origin stays on checkout's key)
+  const keyArgs = sshKeyPath ? ["-c", `core.sshCommand=${submoduleSshCommand(sshKeyPath)}`] : []
+  await exec(["git", ...keyArgs, "submodule", "update", "--init", "--recursive"], { timeoutMs: 10 * 60_000 })
+  if (sshKeyPath) {
+    await exec(["git", "submodule", "foreach", "--recursive", 'git config --local core.sshCommand "$SUBMODULE_SSH_COMMAND"'], {
+      env: { SUBMODULE_SSH_COMMAND: submoduleSshCommand(sshKeyPath) }
+    })
+  }
   log.info(`checked out ${urls.length} submodule(s) with the ${token ? "token" : "deploy key"}`)
 }
 
