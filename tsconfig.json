@@ -7,6 +7,7 @@
   "include": [
     "build.ts",
     "lib/src/**/*.ts",
+    "dokploy/src/**/*.ts",
     "cli/src/**/*.ts",
     "actions/*/src/**/*.ts"
   ],

@@ -1,5 +1,5 @@
 import { getEnv, getRequiredEnv, log, setOutput } from "../github"
-import { createDokployClient, type DokployClient, type DokployDeployment, triggerDeployment, waitForDeployment } from "./client"
+import { createDokployClient, type DokployClient, type DokployDeployment, triggerDeployment, waitForDeployment } from "@justanarthur/just-github-actions-n-workflows-dokploy"
 
 export function clientFromEnv(): DokployClient {
   return createDokployClient(getRequiredEnv("DOKPLOY_URL"), getRequiredEnv("DOKPLOY_API_KEY"))

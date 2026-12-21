@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { createDokployClient, type DokployDeployment, latestDeployment, waitForDeployment } from "../src/dokploy/client"
-import { mergeEnv } from "../src/dokploy/env"
+import { createDokployClient, type DokployDeployment, latestDeployment, waitForDeployment } from "../src/client"
+import { dropEnvKeys, mergeEnv, parseEnvLines } from "../src/env"
 
 describe("mergeEnv", () => {
   test("replaces existing keys in place", () => {
@@ -30,6 +30,62 @@ describe("mergeEnv", () => {
 
   test("returns the input unchanged when nothing changes", () => {
     expect(mergeEnv("A=1\nB=2\n", "B=2")).toBe("A=1\nB=2\n")
+  })
+})
+
+describe("quoted multi-line values", () => {
+  const key = 'KEY="-----BEGIN-----\nTAG=inside\n# not a comment\n-----END-----"'
+
+  test("parses one entry per value, whatever its lines look like", () => {
+    expect([...parseEnvLines(`${key}\nB='x\ny' # note\nC=\`p\nq\`\n`)]).toEqual([
+      ["KEY", key],
+      ["B", "B='x\ny' # note"],
+      ["C", "C=`p\nq`"]
+    ])
+  })
+
+  test("keeps an escaped quote inside the value", () => {
+    expect([...parseEnvLines('A="say \\"hi\nB=2"\nD=3').keys()]).toEqual(["A", "D"])
+  })
+
+  test("reads an unclosed quote as a one-line value, as Dokploy does", () => {
+    expect([...parseEnvLines("A='it\nB=2").keys()]).toEqual(["A", "B"])
+  })
+
+  test("mergeEnv replaces the whole value and ignores keys inside another one", () => {
+    expect(mergeEnv(`${key}\nTAG=old\n`, "TAG=new")).toBe(`${key}\nTAG=new\n`)
+    expect(mergeEnv(`${key}\nTAG=old`, "KEY=flat")).toBe("KEY=flat\nTAG=old")
+    expect(mergeEnv("A=1", key)).toBe(`A=1\n${key}`)
+  })
+
+  test("dropEnvKeys removes the whole value and ignores keys inside another one", () => {
+    const existing = `A=1\r\n${key}\r\nTAG=old\r\n`
+    expect(dropEnvKeys(existing, ["KEY"])).toBe("A=1\r\nTAG=old\r\n")
+    expect(dropEnvKeys(existing, ["TAG"])).toBe(`A=1\r\n${key}\r\n`)
+  })
+
+  test("reads the export and colon forms Dokploy reads", () => {
+    expect(dropEnvKeys("export A=1\nB: 2\nC=3", ["A", "B"])).toBe("C=3")
+  })
+})
+
+describe("dropEnvKeys", () => {
+  test("removes only the lines of the given keys", () => {
+    expect(dropEnvKeys("A=1\nTAG=old\nB=2\n", ["TAG"])).toBe("A=1\nB=2\n")
+  })
+
+  test("removes every line of a repeated or padded key", () => {
+    expect(dropEnvKeys("TAG=1\n  TAG = 2\nTAG_X=3", ["TAG"])).toBe("TAG_X=3")
+  })
+
+  test("keeps comments, blank lines and line endings byte for byte", () => {
+    const existing = "# TAG=commented\r\n\r\nTAG=1\r\n  S=a=b  \r\nplain\nEMPTY=\n\nLAST=1"
+    expect(dropEnvKeys(existing, ["TAG"])).toBe("# TAG=commented\r\n\r\n  S=a=b  \r\nplain\nEMPTY=\n\nLAST=1")
+  })
+
+  test("returns the input unchanged when no key matches", () => {
+    expect(dropEnvKeys("A=1\r\nB=2", ["C"])).toBe("A=1\r\nB=2")
+    expect(dropEnvKeys("", ["A"])).toBe("")
   })
 })
 

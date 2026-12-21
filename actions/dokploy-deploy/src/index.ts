@@ -1,6 +1,6 @@
 import { getEnv, getRequiredEnv, log } from "@justanarthur/just-github-actions-n-workflows-lib/github"
 import { boolFromEnv, clientFromEnv, deployAndReport, timeoutMsFromEnv } from "@justanarthur/just-github-actions-n-workflows-lib/dokploy/action"
-import { mergeEnv, parseEnvLines } from "@justanarthur/just-github-actions-n-workflows-lib/dokploy/env"
+import { mergeEnv, parseEnvLines } from "@justanarthur/just-github-actions-n-workflows-dokploy"
 
 log.group("dokploy-deploy")
 

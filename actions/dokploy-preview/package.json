@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@justanarthur/just-github-actions-n-workflows-dokploy": "workspace:*",
     "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*"
   },
   "scripts": {

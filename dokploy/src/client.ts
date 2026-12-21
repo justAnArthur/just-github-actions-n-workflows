@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises"
+
 export interface DokployCompose {
   composeId: string
   name: string
@@ -129,7 +131,7 @@ export async function waitForDeployment(
       const state = fresh ? `deployment ${fresh.deploymentId} still "${fresh.status}"` : "no new deployment started"
       throw new Error(`timed out after ${Math.round(timeoutMs / 1000)}s waiting for compose ${composeId}: ${state}`, { cause: fresh })
     }
-    await Bun.sleep(intervalMs)
+    await sleep(intervalMs)
   }
 }
 
