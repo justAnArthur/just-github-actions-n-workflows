@@ -182,11 +182,16 @@ describe("tag workflow filters", () => {
 })
 
 
-describe("bump-version.yml dispatch", () => {
-  test("the dispatch step is skipped when a deploy key pushes, which starts the tag workflows itself", () => {
-    const wf = Bun.YAML.parse(readFileSync(join(TEMPLATES, "bump-version.yml"), "utf-8")) as any
-    const step = wf.jobs["bump-version"].steps.find((s: any) => s.name === "Dispatch tag-triggered workflows")
-    expect(wf.jobs["bump-version"].env.RELEASE_PUSH_BY_KEY).toBe("${{ secrets.RELEASE_DEPLOY_KEY != '' }}")
-    expect(step.if).toContain("env.RELEASE_PUSH_BY_KEY != 'true'")
+describe("tag workflows", () => {
+  const TAG_WORKFLOWS = ["publish-npm", "publish-crates", "publish-swift-mirror", "release", "deploy-vercel"]
+
+  // dispatch always runs, and a deploy-key push can start the same workflow too: two runs
+  // for one tag go one after the other, so the second finds the work done
+  test.each(TAG_WORKFLOWS)("%s runs one job per tag at a time", (name) => {
+    const file = name === "release" ? "release-on-tag.yml" : `${name}-on-tag.yml`
+    const wf = Bun.YAML.parse(readFileSync(join(TEMPLATES, file), "utf-8")) as any
+    const concurrency = wf.jobs[name].concurrency
+    expect(concurrency.group).toContain("${{ inputs.tag || github.ref_name }}")
+    expect(concurrency["cancel-in-progress"]).toBe(false)
   })
 })

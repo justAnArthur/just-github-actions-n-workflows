@@ -137,6 +137,9 @@ jobs:
       needs.resolve-meta.outputs.publish_npm == 'true'
     runs-on: ${{ fromJSON(vars.JUSTACTIONS_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 20
+    concurrency:
+      group: publish-npm-${{ github.repository }}-${{ inputs.tag || github.ref_name }}
+      cancel-in-progress: false
 
     steps:
       - name: Checkout repo

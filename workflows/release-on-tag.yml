@@ -44,6 +44,9 @@ jobs:
   release:
     runs-on: ${{ fromJSON(vars.JUSTACTIONS_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 10
+    concurrency:
+      group: release-${{ github.repository }}-${{ inputs.tag || github.ref_name }}
+      cancel-in-progress: false
 
     steps:
       - name: Resolve tag metadata

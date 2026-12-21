@@ -70,6 +70,9 @@ jobs:
   publish-crates:
     runs-on: ${{ fromJSON(vars.JUSTACTIONS_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 30
+    concurrency:
+      group: publish-crates-${{ github.repository }}-${{ inputs.tag || github.ref_name }}
+      cancel-in-progress: false
 
     steps:
       # only the tagged tree: the tag's annotation decides before anything else is fetched

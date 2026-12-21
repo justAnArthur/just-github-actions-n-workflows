@@ -97,6 +97,9 @@ jobs:
   publish-swift-mirror:
     runs-on: ${{ fromJSON(vars.JUSTACTIONS_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
+    concurrency:
+      group: publish-swift-mirror-${{ github.repository }}-${{ inputs.tag || github.ref_name }}
+      cancel-in-progress: false
 
     steps:
       # the tagged tree with the job's credentials (a private source repo needs them to
