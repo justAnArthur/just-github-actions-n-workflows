@@ -1,14 +1,16 @@
 # publish-docker-on-tag.yml
 # ---
 # builds and publishes a docker image to ghcr, then creates a github
-# release with auto-generated release notes when a version tag is pushed.
+# release with auto-generated release notes for a version tag.
 #
 # automatically skips packages that don't have "docker" in their tag
 # annotation's deploy targets. for legacy tags without annotations,
 # falls back to the get-dockerfile-path action (exits if no Dockerfile).
 #
-# copy this file into your repo's `.github/workflows/` and adjust
-# the `push.tags` pattern to match your package naming convention.
+# copy this file into your repo's `.github/workflows/`. it is started only by
+# dispatch (workflow_dispatch with the `tag` input): bump-version dispatches it
+# for each new tag, and a republish is a manual run with the tag as input. a
+# pushed tag starts nothing, so nothing runs twice.
 #
 # can also be called as a reusable workflow:
 #
@@ -16,7 +18,7 @@
 #     publish:
 #       uses: justAnArthur/just-github-actions-n-workflows/.github/workflows/publish-docker-on-tag.yml@main
 #       with:
-#         tag: ${{ github.ref_name }}
+#         tag: ${{ inputs.tag }}
 #       secrets:
 #         NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 #
@@ -43,11 +45,9 @@
 # ---
 
 name: publish-docker-on-tag
-run-name: "publish-docker — ${{ inputs.tag || github.ref_name }}"
+run-name: "publish-docker — ${{ inputs.tag }}"
 
 on:
-  push:
-    tags: [ "**@*" ]
   workflow_dispatch:
     inputs:
       tag:
@@ -89,7 +89,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: ${{ inputs.tag }}
           lfs: true
 
       - name: Fetch all tags
@@ -99,7 +99,7 @@ jobs:
         id: meta
         uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-tag-meta@main
         with:
-          tag: ${{ inputs.tag || github.ref_name }}
+          tag: ${{ inputs.tag }}
 
   build-and-publish-docker:
     needs: resolve-meta
@@ -112,7 +112,7 @@ jobs:
     # builds of a package would start its service on the same host port.
     # github keeps one waiting run per group, a newer one replaces it
     concurrency:
-      group: publish-docker-${{ github.repository }}-${{ needs.resolve-meta.outputs.pkg_name || inputs.tag || github.ref_name }}
+      group: publish-docker-${{ github.repository }}-${{ needs.resolve-meta.outputs.pkg_name || inputs.tag }}
       cancel-in-progress: false
 
     # modules.overrides[].docker.service in .justactions.yml; not started when its image is empty
@@ -126,7 +126,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ needs.resolve-meta.outputs.tag || inputs.tag || github.ref_name }}
+          ref: ${{ needs.resolve-meta.outputs.tag || inputs.tag }}
           lfs: true
 
       - name: Fetch all tags
@@ -136,13 +136,13 @@ jobs:
         id: dockerfile
         uses: justAnArthur/just-github-actions-n-workflows/actions/get-dockerfile-path@main
         with:
-          tag_name: ${{ needs.resolve-meta.outputs.tag || inputs.tag || github.ref_name }}
+          tag_name: ${{ needs.resolve-meta.outputs.tag || inputs.tag }}
 
       - name: Prepare image metadata
         id: prepare
         uses: justAnArthur/just-github-actions-n-workflows/actions/prepare-docker-meta@main
         with:
-          tag_name: ${{ needs.resolve-meta.outputs.tag || inputs.tag || github.ref_name }}
+          tag_name: ${{ needs.resolve-meta.outputs.tag || inputs.tag }}
           dockerfile: ${{ steps.dockerfile.outputs.dockerfile }}
           context: ${{ steps.dockerfile.outputs.context }}
 

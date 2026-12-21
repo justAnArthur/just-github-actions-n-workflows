@@ -29,13 +29,12 @@
 # all of them, and the per-target queue in deploy.yml can drop a pending
 # run without losing a version.
 #
-# it starts like the other tag workflows: on a tag push, and dispatched by
-# bump-version.yml (that's what the `tag` input is for). so it starts at
-# the same time as publish-docker-on-tag.yml, before the image exists. it
-# therefore polls ghcr.io until every image it is about to deploy is there
-# (ghcr-images, mode wait), then deploys. that holds however the tag got
-# here — bump-version dispatch, a hand-pushed tag, a manual re-run —
-# unlike a `workflow_run` chain, which only fires from the default branch,
+# it is started only by dispatch, like the other tag workflows: bump-version.yml
+# dispatches it for each new tag, and a redeploy is a manual run with the tag as
+# input. so it starts at the same time as publish-docker-on-tag.yml, before the
+# image exists. it therefore polls ghcr.io until every image it is about to
+# deploy is there (ghcr-images, mode wait), then deploys. that holds for a
+# dispatch and for a manual re-run, unlike a `workflow_run` chain, which only fires from the default branch,
 # depends on the publish workflow's name and fires for tags that built no
 # image too. a publish that fails makes this run fail after the timeout.
 #
@@ -55,11 +54,9 @@
 # ---
 
 name: deploy-on-release
-run-name: "deploy-on-release — ${{ inputs.tag || github.ref_name }}"
+run-name: "deploy-on-release — ${{ inputs.tag }}"
 
 on:
-  push:
-    tags: [ "**@*" ]
   workflow_dispatch:
     inputs:
       tag:
@@ -108,7 +105,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: ${{ inputs.tag }}
 
       - name: Fetch all tags
         uses: justAnArthur/just-github-actions-n-workflows/actions/fetch-tags@main
@@ -117,7 +114,7 @@ jobs:
         id: meta
         uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-tag-meta@main
         with:
-          tag: ${{ inputs.tag || github.ref_name }}
+          tag: ${{ inputs.tag }}
 
       # tags without a docker image (npm-only packages) deploy nothing
       - name: Resolve targets on the release channel

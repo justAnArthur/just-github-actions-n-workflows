@@ -125,7 +125,7 @@ When the `bump-version.yml` workflow runs (push to `main`, or via `workflow_disp
    ```
 
    This JSON controls which publish/deploy workflows fire.
-6. **Dispatches the tag workflows** for each new tag. The tags are pushed with the default `GITHUB_TOKEN`, and GitHub never starts workflows from pushes made with that token — so `bump-version.yml` itself starts every workflow in `.github/workflows/` whose `push.tags` filter matches the tag, via `workflow_dispatch` on the tag ref with `tag=<tag>` (step "Dispatch tag-triggered workflows"; needs `actions: write`, already in the file). No PAT is involved.
+6. **Dispatches the tag workflows** for each new tag. The tag workflows have no `push` trigger (GitHub starts nothing from tags pushed with the default `GITHUB_TOKEN`, and no tag events for a push of more than three tags), so `bump-version.yml` itself starts every workflow in `.github/workflows/` that declares a `workflow_dispatch` `tag` input, via `workflow_dispatch` on the tag ref with `tag=<tag>` (step "Dispatch tag-triggered workflows"; needs `actions: write`, already in the file). No PAT is involved.
 
 `deployTargets` is inferred from each manifest's properties:
 
@@ -266,7 +266,7 @@ Things you must NOT do, even if they look like the right call:
 
 If you genuinely need behavior the toolkit doesn't support (e.g. you need to *skip* the bundled release, or run a second publish that the existing dual-workflow pattern can't express), open an issue upstream with a concrete use case. Don't patch locally and ship.
 
-Adjusting the workflow's `push.branches` / `push.tags` pattern after install is expected and survives updates. Keep `**` before the `@` in a tag pattern: GitHub's `*` doesn't match `/`, so `*@*` never fires for a scoped tag like `@scope/name@1.2.3` — `init` does NOT customize triggers, so the user is responsible for them.
+Adjusting the `push.branches` pattern of `bump-version.yml` after install is expected and survives updates — `init` does NOT customize triggers, so the user is responsible for them. The tag workflows have no `push.tags` trigger by design: dispatch is the only way they start, so a tag pushed by hand starts nothing (run the workflow with the tag as input).
 
 For repo-specific agent instructions, write a separate `CONTRIBUTING.md` or root-level `AGENTS.md` outside the toolkit's managed path.
 

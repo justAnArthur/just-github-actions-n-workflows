@@ -28,21 +28,19 @@
 # the promoted prerelease channel and major (e.g. 5.x canary) are deleted;
 # other channels and majors (6.0.0-beta.4) stay.
 #
-# release tags are pushed with GITHUB_TOKEN, and GitHub never starts
-# workflows from pushes made with that token. so after tagging, this
-# workflow dispatches every installed workflow whose `push.tags` filter
-# matches a new tag (publish-npm-on-tag, publish-docker-on-tag,
-# release-on-tag, deploy-vercel-on-tag, and copies of them) on the tag
-# ref, with the tag as their `tag` input. that's why it needs
-# `actions: write` — a reusable-workflow caller must grant it too.
+# the tag workflows (publish-npm-on-tag, publish-docker-on-tag, release-on-tag,
+# deploy-vercel-on-tag, and copies of them) have no push trigger: the only way
+# they start is dispatch. after tagging, this workflow dispatches every installed
+# workflow that declares a `workflow_dispatch` `tag` input, on the tag ref, with
+# the tag as that input. that's why it needs `actions: write` — a reusable-workflow
+# caller must grant it too. it always runs, whoever pushed the tags (GitHub creates
+# no tag events for a push of more than three tags anyway). to republish a tag,
+# run its workflow by hand with the tag as input.
 #
-# with RELEASE_DEPLOY_KEY set, the bump commit and tags are pushed over SSH
-# with that key instead, and pushes made with a deploy key DO start
-# workflows: a push of three or fewer tags starts the tag workflows by itself
-# (GitHub creates no tag events for a push of more than three). dispatch
-# always runs, so a release of any size publishes; the tag workflows are
-# idempotent and run one per tag at a time, so the second start finds the
-# version published and skips.
+# with RELEASE_DEPLOY_KEY set, the bump commit and tags are pushed over SSH with
+# that key instead of GITHUB_TOKEN. the tags start nothing by themselves; the
+# bump commit, unlike one pushed with GITHUB_TOKEN, starts the repo's own
+# `on: push` workflows (CI, deploys).
 #
 # a release group member can live in a git submodule (e.g. swift/ pointing at a
 # private Swift mirror): its version is committed, tagged (plain semver) and pushed
