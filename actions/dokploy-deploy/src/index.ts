@@ -16,12 +16,12 @@ log.info(`compose ${compose.name} (${compose.appName})`)
 if (envUpdates.trim()) {
   const current = (compose.env ?? "").replace(/\r\n/g, "\n")
   const merged = mergeEnv(current, envUpdates)
-  const keys = [...parseEnvLines(envUpdates).keys()].join(", ")
+  const count = parseEnvLines(envUpdates).size
   if (merged === current) {
-    log.info(`env already up to date (${keys})`)
+    log.info(`env already up to date (${count} key(s))`)
   } else {
     await client.updateCompose({ composeId, env: merged })
-    log.info(`env updated (${keys})`)
+    log.info(`env updated (${count} key(s))`)
   }
 }
 

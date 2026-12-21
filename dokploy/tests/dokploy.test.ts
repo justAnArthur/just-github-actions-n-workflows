@@ -94,7 +94,7 @@ describe("updates dotenv would not read as written", () => {
     ["closed with text after it", "A=\"s3cr3t\nmore\" tail"]
   ])("mergeEnv throws on an unclosed quote %s", (_, updates) => {
     expect(messageOf(() => mergeEnv("", updates))).toBe(
-      "env update line 1: the quote opened for A is not closed, so dotenv would read a truncated value"
+      "env update line 1: a quote is not closed, so dotenv would read a truncated value"
     )
   })
 
@@ -108,6 +108,17 @@ describe("updates dotenv would not read as written", () => {
     expect([...parseEnvLines(mergeEnv("", "A: \nB=2")).keys()]).toEqual(["A", "B"])
   })
 
+  const unreadable = "the env would not read back as intended, most likely because of an unclosed quote"
+
+  test("mergeEnv throws when a quote in the current env swallows an update", () => {
+    expect(messageOf(() => mergeEnv('X="s3cr3t', 'B=y"'))).toBe(`current env line 1: ${unreadable}`)
+    expect(messageOf(() => mergeEnv('# c\nX="s3cr3t\nA=1', 'C=say "hi"\nA=x"'))).toMatch(/^(env update|current env) line \d+: /)
+  })
+
+  test("dropEnvKeys throws when removing a line would let a quote swallow others", () => {
+    expect(messageOf(() => dropEnvKeys('X="a\nA=s3cr3t"y\nB="', ["A"]))).toBe(`current env line 1: ${unreadable}`)
+  })
+
   test("keeps unreadable lines that are already in the env", () => {
     const existing = "my key=1\nplain\nQ=\"cut#here\nA=0"
     expect(mergeEnv(existing, "A=1")).toBe("my key=1\nplain\nQ=\"cut#here\nA=1")
@@ -115,8 +126,8 @@ describe("updates dotenv would not read as written", () => {
   })
 
   test("dropEnvKeys throws on a key name dotenv can't read, without any value", () => {
-    expect(messageOf(() => dropEnvKeys("A=1", ["A", "my key"]))).toBe('env key "my key" is not a name dotenv reads')
-    expect(messageOf(() => dropEnvKeys("A=1", ["TOKEN=s3cr3t"]))).toBe('env key "TOKEN" is not a name dotenv reads')
+    expect(messageOf(() => dropEnvKeys("A=1", ["A", "my key"]))).toBe("env key #2 to drop is not a name dotenv reads")
+    expect(messageOf(() => dropEnvKeys("A=1", ["TOKEN=s3cr3t"]))).toBe("env key #1 to drop is not a name dotenv reads")
     expect(() => dropEnvKeys("A=1", [""])).toThrow(/not a name/)
   })
 })

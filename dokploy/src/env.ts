@@ -1,8 +1,10 @@
 // dokploy reads a compose env with dotenv, so an entry follows dotenv's grammar: a quoted
 // value may span lines, and an unclosed quote makes an ordinary one-line value
 const KEY = String.raw`[\w.-]+`
+const QUOTED = String.raw`\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*\`(?:\\\`|[^\`])*\``
+// groups: the key, the value, and the value again when it was not read as a quoted one
 const ENTRY = new RegExp(
-  String.raw`[^\S\r\n]*(?:export\s+)?(${KEY})(?:\s*=|:(?=\s))(?:\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*\`(?:\\\`|[^\`])*\`|([^#\r\n]*))[^\S\r\n]*(?:#[^\r\n]*)?(?![^\r\n])`,
+  String.raw`[^\S\r\n]*(?:export\s+)?(${KEY})(?:\s*=\s*?|:\s+?)(${QUOTED}|([^#\r\n]+))?[^\S\r\n]*(?:#[^\r\n]*)?(?![^\r\n])`,
   "dy"
 )
 const KEY_NAME = new RegExp(`^${KEY}$`)
@@ -13,8 +15,9 @@ const UNCLOSED_QUOTE = /^(['"`])(?:\\\1|(?!\1)[\s\S])*$/
 
 interface EnvBlock {
   key?: string
-  // set when the value was not read as a quoted one
-  unquoted?: { value: string; start: number }
+  value: string
+  // where an unquoted value starts
+  unquotedAt?: number
   start: number
   text: string
 }
@@ -27,10 +30,10 @@ function envBlocks(env: string): EnvBlock[] {
     const match = ENTRY.exec(env)
     LINE_END.lastIndex = match ? ENTRY.lastIndex : start
     LINE_END.exec(env)
-    const value = match?.[2]
     blocks.push({
       key: match?.[1],
-      unquoted: value === undefined ? undefined : { value: value.trim(), start: match!.indices![2]![0] },
+      value: match?.[2]?.trim() ?? "",
+      unquotedAt: match?.indices?.[3]?.[0],
       start,
       text: env.slice(start, LINE_END.lastIndex)
     })
@@ -50,15 +53,44 @@ export function parseEnvLines(text: string): Map<string, string> {
   return entries
 }
 
-// an update that dokploy would not read as written throws; the message never holds a value
+const lineAt = (env: string, index: number) => env.slice(0, index).split("\n").length
+
+// what dotenv reads: for each key the value as written, and the line its winning entry starts on
+function readEnv(env: string): Map<string, { value: string; line: number }> {
+  const normalised = env.replace(/\r\n?/g, "\n")
+  const read = new Map<string, { value: string; line: number }>()
+  for (const { key, value, start } of envBlocks(normalised)) {
+    if (key) read.set(key, { value, line: lineAt(normalised, start) })
+  }
+  return read
+}
+
+// an edit can move where a quote closes, so the result is read again; messages hold no part of the env
+function assertReads(result: string, expected: Map<string, { value: string; at: string }>): void {
+  const read = readEnv(result)
+  const cause = "the env would not read back as intended, most likely because of an unclosed quote"
+  for (const [key, { value, at }] of expected) {
+    if (read.get(key)?.value !== value) throw new Error(`${at}: ${cause}`)
+  }
+  for (const [key, { line }] of read) {
+    if (!expected.has(key)) throw new Error(`resulting env line ${line}: ${cause}`)
+  }
+}
+
+function expectedFrom(env: string, source: string): Map<string, { value: string; at: string }> {
+  return new Map([...readEnv(env)].map(([key, { value, line }]) => [key, { value, at: `${source} line ${line}` }]))
+}
+
+// throws on an update line dotenv would skip, and on an unclosed quote that cuts a value.
+// an unquoted "#" still starts a comment, as dotenv reads it
 function assertReadable(updates: string): void {
-  for (const { key, unquoted, start, text } of envBlocks(updates)) {
-    const line = updates.slice(0, start).split("\n").length
+  for (const { key, value, unquotedAt, start, text } of envBlocks(updates)) {
+    const at = `env update line ${lineAt(updates, start)}`
     if (!key) {
       const rest = text.trim()
-      if (rest && !rest.startsWith("#")) throw new Error(`env update line ${line}: not a KEY=VALUE assignment that dotenv reads`)
-    } else if (unquoted && UNCLOSED_QUOTE.test(unquoted.value) && updates.slice(unquoted.start).trim() !== unquoted.value) {
-      throw new Error(`env update line ${line}: the quote opened for ${key} is not closed, so dotenv would read a truncated value`)
+      if (rest && !rest.startsWith("#")) throw new Error(`${at}: not a KEY=VALUE assignment that dotenv reads`)
+    } else if (unquotedAt !== undefined && UNCLOSED_QUOTE.test(value) && updates.slice(unquotedAt).trim() !== value) {
+      throw new Error(`${at}: a quote is not closed, so dotenv would read a truncated value`)
     }
   }
 }
@@ -71,28 +103,34 @@ export function mergeEnv(existing: string, updates: string): string {
   const env = existing.replace(/\r\n/g, "\n")
 
   const replaced = new Set<string>()
-  const merged = envBlocks(env).map(({ key, text }) => {
+  const lines = envBlocks(env).map(({ key, text }) => {
     if (!key || !pending.has(key)) return text.replace(/\n$/, "")
     replaced.add(key)
     return pending.get(key)!
   })
 
   for (const [key, entry] of pending) {
-    if (!replaced.has(key)) merged.push(entry)
+    if (!replaced.has(key)) lines.push(entry)
   }
 
-  return merged.join("\n") + (env.endsWith("\n") ? "\n" : "")
+  const merged = lines.join("\n") + (env.endsWith("\n") ? "\n" : "")
+  assertReads(merged, new Map([...expectedFrom(env, "current env"), ...expectedFrom(updates, "env update")]))
+  return merged
 }
 
 // removes the entries of `keys` and keeps every other byte, line endings included
 export function dropEnvKeys(existing: string, keys: string[]): string {
-  for (const key of keys) {
-    // cut at "=" or a line break, past which a mistaken argument would hold a value
-    if (!KEY_NAME.test(key)) throw new Error(`env key "${key.split(/[=\r\n]/)[0]}" is not a name dotenv reads`)
-  }
+  keys.forEach((key, i) => {
+    // the argument is not printed: a mistaken one could hold a value
+    if (!KEY_NAME.test(key)) throw new Error(`env key #${i + 1} to drop is not a name dotenv reads`)
+  })
   const dropped = new Set(keys)
-  return envBlocks(existing)
+  const result = envBlocks(existing)
     .filter(({ key }) => !key || !dropped.has(key))
     .map(({ text }) => text)
     .join("")
+  const expected = expectedFrom(existing, "current env")
+  for (const key of dropped) expected.delete(key)
+  assertReads(result, expected)
+  return result
 }

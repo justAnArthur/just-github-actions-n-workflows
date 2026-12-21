@@ -32,7 +32,7 @@ export const client: DokployClient = createDokployClient("url", "key")
 export const env: string = dropEnvKeys("A=1", ["A"])
 `
 
-test("the packed package runs under node and type-checks", () => {
+test("the packed package runs under node and bun, and type-checks", () => {
   // packed from a copy, so prepack builds there and the repo gets no dist
   const copy = join(tmp, "repo", "dokploy")
   cpSync(source, copy, { recursive: true, filter: (path) => !/[\\/](node_modules|dist)$/.test(path) })
@@ -48,7 +48,10 @@ test("the packed package runs under node and type-checks", () => {
   writeFileSync(join(consumer, "main.mjs"), script)
   writeFileSync(join(consumer, "typed.ts"), typed)
 
-  expect(JSON.parse(run(consumer, "node", "main.mjs"))).toEqual({ deploymentId: "d1", env: "B=2" })
+  // bun takes the "bun" export condition, the shipped src; node takes dist
+  for (const runtime of ["node", "bun"]) {
+    expect(JSON.parse(run(consumer, runtime, "main.mjs"))).toEqual({ deploymentId: "d1", env: "B=2" })
+  }
   const tsc = join(source, "node_modules", ".bin", "tsc")
   const types = join(source, "node_modules", "@types")
   run(consumer, tsc, "--noEmit", "--strict", "--module", "nodenext", "--types", "node", "--typeRoots", types, "typed.ts")

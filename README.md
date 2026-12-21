@@ -472,7 +472,7 @@ for CI, `status --check` exits 1 unless every installed workflow is exactly what
 
 ## Dokploy package
 
-`@justanarthur/just-github-actions-n-workflows-dokploy` is the Dokploy API client (`createDokployClient`, `findComposeByName`, `triggerDeployment`, `waitForDeployment`, `latestDeployment`) and the compose env helpers (`parseEnvLines`, `mergeEnv`, `dropEnvKeys`) that the Dokploy actions use. it has no dependencies and runs on Node and Bun. env text is read as Dokploy reads it (dotenv), so quoted values may span lines. `mergeEnv` throws on an update line that is neither blank, a comment nor an assignment dotenv reads, or whose unclosed quote would cut the value; `dropEnvKeys` throws on a key name dotenv could not read. lines already in the env are kept as they are.
+`@justanarthur/just-github-actions-n-workflows-dokploy` is the Dokploy API client (`createDokployClient`, `findComposeByName`, `triggerDeployment`, `waitForDeployment`, `latestDeployment`) and the compose env helpers (`parseEnvLines`, `mergeEnv`, `dropEnvKeys`) that the Dokploy actions use. it has no dependencies and runs on Node and Bun. env text is read as Dokploy reads it (dotenv), so quoted values may span lines. `mergeEnv` throws on an update line that is neither blank, a comment nor an assignment dotenv reads, or whose unclosed quote would cut the value; it and `dropEnvKeys` also throw when the result would not read back as intended (a quote left open in the env can swallow other lines); `dropEnvKeys` throws on a key name dotenv could not read. lines already in the env are kept as they are.
 
 it is published to GitHub Packages:
 
@@ -1311,8 +1311,6 @@ all workflows use the auto-provided `GITHUB_TOKEN` — no PAT required. set `GH_
 │           ├── parse-semver.ts   # semver parser + formatter
 │           ├── compare-semver.ts # semver comparison
 │           └── calculate-semver.ts # next version calculator
-│
-├── dokploy/                      # published Dokploy api client + env helpers
 │
 ├── dokploy/                      # published Dokploy api client + env helpers
 │   └── src/

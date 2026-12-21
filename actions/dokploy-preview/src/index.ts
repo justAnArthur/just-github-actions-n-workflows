@@ -17,6 +17,9 @@ switch (mode) {
     const composePath = getRequiredEnv("DOKPLOY_COMPOSE_FILE")
     const composeFile = await Bun.file(composePath).text()
 
+    // throws on a bad env before there is a compose to leave behind
+    mergeEnv("", getEnv("DOKPLOY_ENV"))
+
     const compose = existing ?? await client.createCompose({
       name,
       appName: name,

@@ -71,7 +71,7 @@ This is a **Bun workspace monorepo**. The root `package.json` defines:
 ### Code style
 - **Runtime**: Bun (not Node.js). Use Bun APIs when available.
 - **Language**: TypeScript, ESM (`"type": "module"` everywhere).
-- **No compilation step** inside the repo: actions run directly via `bun run src/index.ts`. Only `dokploy/` is compiled (`tsc`, for consumers outside the repo); in the repo its `bun` export condition points at the source (`customConditions` in `tsconfig.base.json`).
+- **No compilation step** inside the repo: actions run directly via `bun run src/index.ts`. Only `dokploy/` is compiled (`tsc` in its `prepack`, so `bun pm pack` builds it, for consumers outside the repo); in the repo its `bun` export condition points at the source (`customConditions` in `tsconfig.base.json`).
 - **Imports**: Use subpath imports from the lib, e.g. `@justanarthur/just-github-actions-n-workflows-lib/modules`, not deep relative paths or cross-action imports.
 - **Comments**: Minimum. No banner dividers, no docblocks on non-public exports, no file-header summary blocks. The only comments kept are non-obvious "why" notes a senior reader can't derive from the code. Lowercase when kept.
 - **No code duplication**: All shared logic must live in `lib/`. Actions import from lib. Never copy code between actions or import from one action to another.
