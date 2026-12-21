@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { gitConfigEnv, githubRepoOf, submoduleGitConfig } from "../src/git/submodule-credentials"
+import { gitConfigEnv, githubRepoOf, submoduleGitConfig, submoduleSshConfig } from "../src/git/submodule-credentials"
 
 describe("submodule credentials", () => {
   test("reads owner/repo from https and ssh URLs", () => {
@@ -16,11 +16,17 @@ describe("submodule credentials", () => {
     ])
   })
 
-  test("a deploy key rewrites to ssh and sets the key", () => {
-    expect(submoduleGitConfig(["https://github.com/o/mirror.git"], { sshKeyPath: "/tmp/k" })).toEqual([
-      ["url.git@github.com:o/mirror.git.insteadOf", "https://github.com/o/mirror.git"],
-      ["core.sshCommand", "ssh -i /tmp/k -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"]
-    ])
+  test("a deploy key rewrites only the submodule URLs to its ssh host alias, with no job-wide ssh command", () => {
+    const entries = submoduleGitConfig(["https://github.com/o/mirror.git", "../relative"], { sshKeyPath: "/tmp/k" })
+    expect(entries).toEqual([["url.git@github.com-submodule:o/mirror.git.insteadOf", "https://github.com/o/mirror.git"]])
+    expect(entries.map(([k]) => k)).not.toContain("core.sshCommand")
+  })
+
+  test("the alias carries the key; the plain github.com host is not matched", () => {
+    const config = submoduleSshConfig("/tmp/k")
+    expect(config).toContain("Host github.com-submodule\n")
+    expect(config).toContain("IdentityFile /tmp/k")
+    expect(config).not.toMatch(/Host github\.com\n/)
   })
 
   test("goes to GIT_CONFIG_* after the entries already there", () => {

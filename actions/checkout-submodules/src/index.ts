@@ -1,9 +1,9 @@
-import { appendFileSync, existsSync, mkdtempSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { exec } from "@justanarthur/just-github-actions-n-workflows-lib/exec"
 import { getEnv, log } from "@justanarthur/just-github-actions-n-workflows-lib/github"
-import { gitConfigEnv, submoduleGitConfig } from "@justanarthur/just-github-actions-n-workflows-lib/git/submodule-credentials"
+import { gitConfigEnv, submoduleGitConfig, submoduleSshConfig } from "@justanarthur/just-github-actions-n-workflows-lib/git/submodule-credentials"
 
 log.group("checkout-submodules")
 
@@ -22,6 +22,9 @@ if (!existsSync(".gitmodules")) {
   if (!token && sshKey) {
     sshKeyPath = join(mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), "submodule-key-")), "id")
     writeFileSync(sshKeyPath, sshKey.endsWith("\n") ? sshKey : `${sshKey}\n`, { mode: 0o600 })
+    const sshDir = join(homedir(), ".ssh")
+    mkdirSync(sshDir, { recursive: true })
+    appendFileSync(join(sshDir, "config"), `\n${submoduleSshConfig(sshKeyPath)}`)
   }
 
   const entries = submoduleGitConfig(urls, { token, sshKeyPath })

@@ -4,6 +4,10 @@
 // of the job reads. each submodule URL is rewritten (url.<new>.insteadOf <old>), so
 // clone, fetch and push in the submodule all use it.
 
+// the deploy key lives behind this ssh host alias (see submoduleSshConfig), so it is used for the
+// submodule URLs only and never replaces the key the parent's origin pushes with
+export const SUBMODULE_SSH_HOST = "github.com-submodule"
+
 export type SubmoduleCredential = { token?: string; sshKeyPath?: string }
 
 // owner/repo of a GitHub remote URL in https or scp-like ssh form
@@ -20,13 +24,24 @@ export function submoduleGitConfig(urls: string[], cred: SubmoduleCredential): [
     if (cred.token) {
       entries.push([`url.https://x-access-token:${cred.token}@github.com/${repo}.git.insteadOf`, url])
     } else if (cred.sshKeyPath) {
-      entries.push([`url.git@github.com:${repo}.git.insteadOf`, url])
+      entries.push([`url.git@${SUBMODULE_SSH_HOST}:${repo}.git.insteadOf`, url])
     }
   }
-  if (!cred.token && cred.sshKeyPath && entries.length > 0) {
-    entries.push(["core.sshCommand", `ssh -i ${cred.sshKeyPath} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new`])
-  }
   return entries
+}
+
+// a block for ~/.ssh/config: ssh reads it next to the -i / -o flags of checkout's core.sshCommand,
+// and it only matches the alias, so origin (host github.com) keeps checkout's key
+export function submoduleSshConfig(sshKeyPath: string): string {
+  return [
+    `Host ${SUBMODULE_SSH_HOST}`,
+    "  HostName github.com",
+    "  HostKeyAlias github.com",
+    `  IdentityFile ${sshKeyPath}`,
+    "  IdentitiesOnly yes",
+    "  StrictHostKeyChecking accept-new",
+    ""
+  ].join("\n")
 }
 
 // the lines to append to $GITHUB_ENV for these entries, after `existing` GIT_CONFIG_* ones
