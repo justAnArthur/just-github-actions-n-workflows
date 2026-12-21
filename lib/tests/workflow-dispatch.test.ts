@@ -199,6 +199,23 @@ describe("tag workflows", () => {
     }
   })
 
+  // resolve-tag-meta reads the tag with git: outside a checkout it fails
+  test("every job checks out before it resolves the tag", async () => {
+    for (const dir of dirs) {
+      for (const file of (await loadWorkflows(dir)).filter(takesTag).map((w) => w.file)) {
+        const doc = Bun.YAML.parse(readFileSync(join(dir, file), "utf-8")) as any
+        for (const [name, job] of Object.entries<any>(doc.jobs)) {
+          const steps: any[] = job.steps ?? []
+          const resolve = steps.findIndex((s) => String(s.uses).includes("actions/resolve-tag-meta"))
+          if (resolve === -1) continue
+          const checkout = steps.findIndex((s) => String(s.uses).startsWith("actions/checkout"))
+          expect(checkout, `${file} ${name}`).toBeGreaterThanOrEqual(0)
+          expect(checkout, `${file} ${name}`).toBeLessThan(resolve)
+        }
+      }
+    }
+  })
+
   test("bump-version dispatches whenever tags were made, whoever pushed them", () => {
     const wf = Bun.YAML.parse(readFileSync(join(TEMPLATES, "bump-version.yml"), "utf-8")) as any
     const step = wf.jobs["bump-version"].steps.find((s: any) => s.name === "Dispatch tag-triggered workflows")
