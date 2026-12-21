@@ -69,19 +69,19 @@ export async function tagAndPush(tagName: string, annotation?: TagAnnotation): P
   await tagAndPushAll([{ name: tagName, annotation }])
 }
 
+// null: the tag has no annotation with deploy targets (a legacy tag, or no such tag). a git
+// failure throws.
 export async function readTagAnnotation(
   tagName: string
 ): Promise<TagAnnotation | null> {
+  const result = await $`git tag -l --format=${"%(contents)"} ${tagName}`.quiet()
+  const text = result.text().trim()
+  if (!text) return null
   try {
-    const result = await $`git tag -l --format=${"%(contents)"} ${tagName}`.quiet()
-    const text = result.text().trim()
-    if (!text) return null
     const parsed = JSON.parse(text)
-    if (parsed && Array.isArray(parsed.deployTargets)) {
-      return parsed as TagAnnotation
-    }
-    return null
+    return parsed && Array.isArray(parsed.deployTargets) ? (parsed as TagAnnotation) : null
   } catch {
+    // a plain-text annotation of a legacy tag
     return null
   }
 }

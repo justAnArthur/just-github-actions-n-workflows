@@ -43,10 +43,16 @@ if (tags.length === 0) {
 
   for (const tag of tags) {
     // the targets are read once per tag, with the parser resolve-tag-meta uses
+    // the bump created and annotated every tag it passes here: no annotation means the read failed
     const annotation = await readTagAnnotation(tag)
-    const { selected: triggered, skipped } = selectByTarget(workflows, annotation ? annotation.deployTargets : null)
+    if (!annotation) {
+      log.error(`${tag}: no deploy-target annotation found (the tag is missing, or was created without one) — its tag workflows were not started; run them by hand with the tag as input`)
+      failures++
+      continue
+    }
+    const { selected: triggered, skipped } = selectByTarget(workflows, annotation.deployTargets)
     log.info(
-      `${tag}: targets ${annotation ? annotation.deployTargets.join(", ") || "(none)" : "(no annotation: every tag workflow)"}; ` +
+      `${tag}: targets ${annotation.deployTargets.join(", ") || "(none)"}; ` +
       `skipped ${skipped.map((w) => w.file).join(", ") || "(none)"}`
     )
     if (triggered.length === 0) {

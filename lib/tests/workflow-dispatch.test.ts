@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { publishOutputs } from "../src/git/deploy-targets"
+import { publishOutputName, publishOutputs } from "../src/git/deploy-targets"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
@@ -74,10 +74,6 @@ describe("selection by target", () => {
 
   test("a tag with no targets starts only the all ones", () => {
     expect(selectByTarget(workflows, []).selected.map((w) => w.file)).toEqual(["release.yml"])
-  })
-
-  test("a tag without an annotation starts every tag workflow", () => {
-    expect(selectByTarget(workflows, null).selected).toHaveLength(3)
   })
 
   test("names a tag workflow that declares no known target", () => {
@@ -190,6 +186,17 @@ describe("tag workflows", () => {
       "publish-swift-mirror-on-tag.yml": "swift-mirror",
       "release-on-tag.yml": "all"
     })
+  })
+
+  test("each workflow's gate reads the output of its RELEASE_TARGET; all has no publish gate", async () => {
+    for (const w of (await loadWorkflows(TEMPLATES)).filter(takesTag)) {
+      const text = readFileSync(join(TEMPLATES, w.file), "utf-8")
+      if (w.target === "all") {
+        expect(text, w.file).not.toMatch(/outputs\.publish_/)
+      } else {
+        expect(text, w.file).toContain(`outputs.${publishOutputName(w.target!)} `)
+      }
+    }
   })
 
   test("bump-version dispatches whenever tags were made, whoever pushed them", () => {

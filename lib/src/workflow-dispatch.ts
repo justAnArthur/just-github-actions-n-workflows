@@ -46,16 +46,15 @@ export function undeclaredTargets(workflows: TagWorkflow[]): string[] {
   return workflows.filter(takesTag).filter((w) => !known.includes(w.target ?? "")).map((w) => w.file)
 }
 
-// the tag workflows a tag starts: those serving one of its deploy targets, plus the "all" ones.
-// a tag without an annotation (legacy) starts every tag workflow; each one's own gate decides.
+// the tag workflows a tag starts: those serving one of its deploy targets, plus the "all" ones
 export function selectByTarget(
   workflows: TagWorkflow[],
-  deployTargets: string[] | null
+  deployTargets: string[]
 ): { selected: TagWorkflow[]; skipped: TagWorkflow[] } {
   const selected: TagWorkflow[] = []
   const skipped: TagWorkflow[] = []
   for (const w of workflows.filter(takesTag)) {
-    const serves = deployTargets === null || w.target === ALL_TARGETS || deployTargets.includes(w.target ?? "")
+    const serves = w.target === ALL_TARGETS || deployTargets.includes(w.target ?? "")
     ;(serves ? selected : skipped).push(w)
   }
   return { selected, skipped }
