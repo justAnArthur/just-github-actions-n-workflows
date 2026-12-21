@@ -3,10 +3,10 @@
 # publishes a package to an npm registry and creates a github release for a
 # version tag (e.g. "my-package@1.2.3").
 #
-# it runs for every release tag and skips, with a log line, a tag that isn't an
-# npm package: one whose annotation doesn't name "npm" (a crate, a Swift package, a
-# capability spec), or, for a legacy tag without annotation, one with no package.json
-# here or a private one.
+# bump-version dispatches it only for tags whose annotation names "npm"
+# (RELEASE_TARGET below). run by hand, it skips, with a log line, a tag that isn't an
+# npm package: one whose annotation doesn't name "npm", or, for a legacy tag without
+# annotation, one with no package.json here or a private one.
 #
 # the registry is the package's own `publishConfig.registry` (default
 # https://registry.npmjs.org). `--access` is its `publishConfig.access`, else `public` on
