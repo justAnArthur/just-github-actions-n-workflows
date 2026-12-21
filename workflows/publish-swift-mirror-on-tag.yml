@@ -1,7 +1,7 @@
 # publish-swift-mirror-on-tag.yml
 # ---
 # publishes a Swift package that lives in a folder of a monorepo (e.g. swift/)
-# to a mirror repository when its release tag is pushed. SwiftPM reads versions
+# to a mirror repository for its release tag. SwiftPM reads versions
 # only from plain semver tags at a repository root, which a monorepo can't have
 # for each of its packages, so the folder is split out (git subtree split) and
 # pushed to the mirror's branch, and the mirror is tagged with the plain version
@@ -41,11 +41,9 @@
 # ---
 
 name: publish-swift-mirror-on-tag
-run-name: "publish-swift-mirror — ${{ inputs.tag || github.ref_name }}${{ inputs.dry_run == true && ' (dry run)' || '' }}"
+run-name: "publish-swift-mirror — ${{ inputs.tag }}${{ inputs.dry_run == true && ' (dry run)' || '' }}"
 
 on:
-  push:
-    tags: [ "**@*" ]
   workflow_dispatch:
     inputs:
       tag:
@@ -104,14 +102,14 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: ${{ inputs.tag }}
           fetch-depth: 1
 
       - name: Resolve tag metadata
         id: meta
         uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-tag-meta@main
         with:
-          tag: ${{ inputs.tag || github.ref_name }}
+          tag: ${{ inputs.tag }}
 
       - name: Skip tags not meant for the Swift mirror
         if: steps.meta.outputs.publish_swift_mirror != 'true'

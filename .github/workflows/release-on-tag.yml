@@ -1,10 +1,12 @@
 # release-on-tag.yml
 # ---
 # creates a github release with auto-generated release notes when a
-# version tag is pushed.
+# version tag.
 #
-# copy this file into your repo's `.github/workflows/` and adjust
-# the `push.tags` pattern to match your tagging convention.
+# copy this file into your repo's `.github/workflows/`. it is started only by
+# dispatch (workflow_dispatch with the `tag` input): bump-version dispatches it
+# for each new tag, and a republish is a manual run with the tag as input. a
+# pushed tag starts nothing, so nothing runs twice.
 #
 # can also be called as a reusable workflow:
 #
@@ -12,18 +14,16 @@
 #     release:
 #       uses: justAnArthur/just-github-actions-n-workflows/.github/workflows/release-on-tag.yml@main
 #       with:
-#         tag: ${{ github.ref_name }}
+#         tag: ${{ inputs.tag }}
 #
 # required secrets:
 #   (none — uses the auto-provided GITHUB_TOKEN)
 # ---
 
 name: release-on-tag
-run-name: "release — ${{ inputs.tag || github.ref_name }}"
+run-name: "release — ${{ inputs.tag }}"
 
 on:
-  push:
-    tags: [ "**@*" ]
   workflow_dispatch:
     inputs:
       tag:
@@ -50,7 +50,7 @@ jobs:
         id: meta
         uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-tag-meta@main
         with:
-          tag: ${{ inputs.tag || github.ref_name }}
+          tag: ${{ inputs.tag }}
 
       - name: Checkout repo
         uses: actions/checkout@v4

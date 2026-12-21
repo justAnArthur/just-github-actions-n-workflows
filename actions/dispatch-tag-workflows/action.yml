@@ -1,11 +1,12 @@
 name: Dispatch Tag Workflows
 description: >
-  Starts the tag-triggered workflows installed in the repo for tags that were
-  pushed with the default GITHUB_TOKEN. GitHub never starts workflows from
-  pushes made with that token, so without this the `on: push: tags` workflows
-  silently never run. Each workflow whose `push` trigger would match the tag is
-  started via `workflow_dispatch` on the tag ref (with a `tag` input when it
-  declares one). Needs `actions: write`.
+  Starts the tag workflows installed in the repo for freshly created release tags.
+  Tag workflows have no push trigger: dispatch is the only way they start (GitHub
+  starts nothing from tags pushed with the default GITHUB_TOKEN, and none at all
+  for a push of more than three tags). Every workflow that declares a
+  `workflow_dispatch` input named `tag` is started on the tag ref with the tag as
+  that input; each workflow's own gate skips tags that are not its own.
+  Needs `actions: write`.
 
 inputs:
   tags:

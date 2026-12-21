@@ -19,7 +19,7 @@ if you're an LLM helping a user adopt this toolkit, read this section first. it 
 
 ### what's in this repo
 
-- **10 workflow templates** in `workflows/` (the source of truth). each fires on tag push, pull request, manual dispatch, or as a reusable workflow:
+- **10 workflow templates** in `workflows/` (the source of truth). each starts by dispatch (the tag workflows take a `tag` input and have no push trigger), on a pull request, manually, or as a reusable workflow:
   - `bump-version.yml` — auto-bumps package versions on push to main via conventional commits, then dispatches the tag workflows below for each new tag. releasing from other branches (`canary`, `versions/**`)? call it from a tiny caller workflow, see [release branches other than main](#release-branches-other-than-main)
   - `publish-npm-on-tag.yml` — packs with `bun pm pack` and uploads with `npm publish` to the package's `publishConfig.registry` (npmjs by default)
   - `publish-docker-on-tag.yml` — builds and pushes a docker image to ghcr.io
@@ -61,7 +61,7 @@ if you're an LLM helping a user adopt this toolkit, read this section first. it 
 - **don't confuse registries.** npm packages (npmjs.com or npm.pkg.github.com) go through `publish-npm-on-tag.yml`. container images (ghcr.io) go through `publish-docker-on-tag.yml`. they are different workflows. there is no "publish-everything" workflow.
 - **don't fork a template and patch in custom registry logic.** `publish-npm-on-tag.yml` publishes to the registry in the package's own `publishConfig.registry` (npmjs by default). a package that goes to another registry sets that field; there is no copy of the workflow per registry.
 - **don't write a manual `.npmrc` swap inside a publish step.** the workflow sets up the registry and its token itself (`GITHUB_TOKEN` for `npm.pkg.github.com`, `NPM_TOKEN` for any other).
-- **don't add a "publish on bump" glue workflow.** tags pushed with `GITHUB_TOKEN` never start `on: push: tags` workflows, so `bump-version.yml` itself dispatches every installed workflow whose `push.tags` filter matches a new tag (see [how release tags reach the tag workflows](#how-release-tags-reach-the-tag-workflows)). an extra `workflow_run` → `gh workflow run` workflow on top of that publishes twice.
+- **don't add a "publish on bump" glue workflow.** the tag workflows have no push trigger; `bump-version.yml` itself dispatches every installed workflow that takes a `tag` input for each new tag (see [how release tags reach the tag workflows](#how-release-tags-reach-the-tag-workflows)). an extra `workflow_run` → `gh workflow run` workflow on top of that publishes twice.
 - **don't drop the `workflow_dispatch` `tag` input from a copied tag workflow.** that input is how `bump-version.yml` starts it — a copy without it (or with another required input) is skipped with a warning.
 - **don't build images on the Dokploy server.** Dokploy only deploys here: `publish-docker-on-tag.yml` / `preview.yml` build in CI and push to ghcr.io, `deploy.yml` / `preview.yml` hand Dokploy the new tag. don't point a Dokploy compose at the git repo with a `build:` section, and don't add a registry-watching webhook — Dokploy can't watch a registry.
 - **don't reuse an image tag for a new preview build.** Dokploy doesn't pull a tag it already has, which is why `preview.yml` tags `pr-<n>-<sha8>`.
@@ -81,7 +81,7 @@ the workflows are immutable after install — local edits are overwritten by `up
 | deploy config (ssh target, compose profiles, Dokploy compose, release channel, previews) | `.justactions.yml` at the repo root |
 | extra docker build args or BuildKit secrets for one package (values from repo vars / secrets), a build network, a service container a `RUN` step needs (e.g. a throwaway database) | `modules.overrides[].docker` in `.justactions.yml` — see [docker build settings](#docker-build-settings). read by `publish-docker-on-tag.yml` and `preview.yml` |
 | approval before a deploy (required reviewers, wait timer) | a GitHub Environment named like the target — `deploy.yml` runs its deploy job in it |
-| skip the bundled GitHub release that `publish-npm-on-tag.yml` creates | not currently supported without a fork — open an upstream issue. `release-on-tag.yml` is a separate workflow that *also* fires on tag push, so you can disable the bundled release by switching to a custom workflow (own the maintenance yourself) |
+| skip the bundled GitHub release that `publish-npm-on-tag.yml` creates | not currently supported without a fork — open an upstream issue. `release-on-tag.yml` is a separate workflow that *also* starts by dispatch for every tag, so you can disable the bundled release by switching to a custom workflow (own the maintenance yourself) |
 
 the `publish-npm-on-tag.yml` step that runs the actual publish is:
 
@@ -405,7 +405,7 @@ $ just-github-actions-n-workflows init
   bump-version               auto-bump module versions on push
   publish-npm-on-tag         publish to npm + github release
   publish-docker-on-tag      build + publish docker image
-  deploy-vercel-on-tag       deploy to vercel on tag push
+  deploy-vercel-on-tag       deploy to vercel for a release tag (dispatch)
   release-on-tag             create github release with notes
   deploy-docker-compose      deploy docker compose to remote server
 
@@ -429,7 +429,7 @@ done — 2 created, 0 skipped
   next steps:
 
   1. set the secrets listed above
-  2. adjust push.branches / push.tags triggers for your repo
+  2. adjust the push.branches trigger of bump-version.yml for your repo
   3. configure .justactions.yml with your deploy targets (if using deploy workflow)
   4. commit and push:
      git add .github/ .justactions.yml && git commit -m "ci: add workflows" && git push
@@ -741,7 +741,7 @@ the compose in Dokploy references the images by tag, e.g. `image: ghcr.io/owner/
 | `stable` | every release without a prerelease (`1.2.3`) |
 | `canary` | every release with a `canary` / `beta` / `alpha` / `rc` prerelease |
 
-`deploy-on-release.yml` starts like the other tag workflows (tag push, or dispatched by `bump-version.yml`), so it runs alongside `publish-docker-on-tag.yml`. it polls ghcr.io until the images exist, then calls `deploy.yml` for each matching target. each target gets every docker module at its newest version on the channel, with the released one pinned — so a bump that releases several modules at once ends with all of them deployed, whatever order the runs finish in. tags without the `docker` deploy target deploy nothing.
+`deploy-on-release.yml` is started like the other tag workflows (dispatched by `bump-version.yml`), so it runs alongside `publish-docker-on-tag.yml`. it polls ghcr.io until the images exist, then calls `deploy.yml` for each matching target. each target gets every docker module at its newest version on the channel, with the released one pinned — so a bump that releases several modules at once ends with all of them deployed, whatever order the runs finish in. tags without the `docker` deploy target deploy nothing.
 
 **approvals.** `deploy.yml` runs its deploy job in the GitHub Environment named like the target. add required reviewers to `production` under Settings → Environments and every deploy there waits for a click, automatic ones included. environment secrets work too, e.g. a different `DOKPLOY_API_KEY` per target (dokploy driver only — the ssh path reads repository secrets).
 
@@ -967,15 +967,15 @@ for legacy tags without annotations, workflows fall back to runtime detection (e
 
 ### how release tags reach the tag workflows
 
-`bump-version.yml` pushes its tags with the auto-provided `GITHUB_TOKEN`, and GitHub never starts workflow runs from events created by that token (except `workflow_dispatch` / `repository_dispatch`). a plain tag push from bump-version therefore starts nothing.
+`bump-version.yml` pushes its tags with the auto-provided `GITHUB_TOKEN`, and GitHub never starts workflow runs from events created by that token (except `workflow_dispatch` / `repository_dispatch`). and for a push of more than three tags GitHub creates no tag events at all, whoever pushes. so the tag workflows have **no `push` trigger**: dispatch is the only way they start.
 
-so the last step of `bump-version.yml` runs the `dispatch-tag-workflows` action with the tags the bump just pushed. it scans `.github/workflows/`, picks every workflow whose `on.push.tags` / `tags-ignore` filter matches the tag, and starts it via `workflow_dispatch` **on the tag ref** with the tag as its `tag` input — so `github.ref_name` and `inputs.tag` are the tag, same as a real tag push. consequences:
+so the last step of `bump-version.yml` runs the `dispatch-tag-workflows` action with the tags the bump just pushed. it scans `.github/workflows/`, picks every workflow that declares a `workflow_dispatch` input named `tag`, and starts it via `workflow_dispatch` **on the tag ref** with the tag as that input — so `github.ref` is the tag and `inputs.tag` is its name. each workflow's own gate skips tags that are not its own (a crate tag skips npm, and so on). consequences:
 
 - **no PAT needed.** the job has `permissions: actions: write`. if you call `bump-version.yml` as a reusable workflow, the caller must grant `actions: write` too.
-- **copies are covered.** a copy of a tag workflow under another file name is dispatched like the original, as long as it keeps the `workflow_dispatch` `tag` input. narrowing its `push.tags` (e.g. `@myorg/api@*`) narrows what gets dispatched.
-- **only workflows that filter on tags count.** an unfiltered `on: push` CI workflow is not started for release tags.
-- **tags you push by hand** (e.g. the first release) still trigger the workflows the normal way — dispatch only covers tags bump-version created, so nothing runs twice.
-- **protected `main` on a personal repo.** a ruleset there can't let the GitHub Actions app bypass, but a deploy key can. add a write deploy key to the repo, put its private half in the `RELEASE_DEPLOY_KEY` secret (passed to the `bump-version.yml` call with `secrets: inherit`), and let deploy keys bypass the ruleset. the bump commit and tags are then pushed over SSH, and pushes made with a deploy key do start workflows: the tag workflows start by themselves and the dispatch step is skipped, so nothing runs twice.
+- **copies are covered.** a copy of a tag workflow under another file name is dispatched like the original, as long as it keeps the `workflow_dispatch` `tag` input. to narrow what it handles, gate it on the tag inside the workflow (an `if:` on `inputs.tag`), not with a `push.tags` filter. **the contract:** any workflow with a `workflow_dispatch` input named `tag` is a tag workflow and is started for every release tag, so a manual redeploy or rollback workflow should name its input differently (`version`, `ref`). a tag workflow that still has `on.push.tags`, or one that can't be dispatched (another required input), fails the bump job.
+- **only workflows with a `tag` input count.** `on: push` CI workflows are not started for release tags.
+- **tags pushed by hand, or by the deploy key, start nothing.** to publish or redeploy a tag, run the tag workflow from the Actions tab (or `gh workflow run <file> --ref <tag> -f tag=<tag>`).
+- **protected `main` on a personal repo.** a ruleset there can't let the GitHub Actions app bypass, but a deploy key can. add a write deploy key to the repo, put its private half in the `RELEASE_DEPLOY_KEY` secret (passed to the `bump-version.yml` call with `secrets: inherit`), and let deploy keys bypass the ruleset. the bump commit and tags are then pushed over SSH; dispatch runs as before, in both modes.
 - **with the key, the bump commit on `main` starts your other `on: push` workflows** (CI, deploys), which a `GITHUB_TOKEN` push never did.
 - **a failed dispatch fails the bump job** with the tag and workflow named; re-run the tag workflow from the Actions tab with that tag as input.
 
@@ -1168,20 +1168,20 @@ ready-to-copy workflow files in `workflows/`:
 | workflow                         | description                                    | triggers                 |
 |----------------------------------|------------------------------------------------|--------------------------|
 | `bump-version.yml`               | auto-bump module versions on push, then dispatch tag workflows | push, dispatch, call     |
-| `publish-npm-on-tag.yml`         | publish to the package's `publishConfig.registry` (npmjs by default; provenance on npmjs from a public repo) + github release unless the tag also deploys docker; `dry_run` | tag push, dispatch, call |
-| `publish-crates-on-tag.yml`      | publish a crate to crates.io, path dependencies first; `dry_run` | tag push, dispatch, call |
-| `publish-swift-mirror-on-tag.yml` | push a Swift folder's split to a mirror repo, tagged with its `VERSION`; `dry_run` | tag push, dispatch, call |
+| `publish-npm-on-tag.yml`         | publish to the package's `publishConfig.registry` (npmjs by default; provenance on npmjs from a public repo) + github release unless the tag also deploys docker; `dry_run` | dispatch, call |
+| `publish-crates-on-tag.yml`      | publish a crate to crates.io, path dependencies first; `dry_run` | dispatch, call |
+| `publish-swift-mirror-on-tag.yml` | push a Swift folder's split to a mirror repo, tagged with its `VERSION`; `dry_run` | dispatch, call |
 | `publish-maven-central-on-tag.yml` | stub (TODO): Maven Central                   | dispatch                 |
-| `publish-docker-on-tag.yml`      | build + publish docker image + github release  | tag push, dispatch, call |
-| `deploy-vercel-on-tag.yml`       | deploy to vercel (production or preview)       | tag push, dispatch, call |
-| `release-on-tag.yml`             | create github release with notes               | tag push, dispatch, call |
+| `publish-docker-on-tag.yml`      | build + publish docker image + github release  | dispatch, call |
+| `deploy-vercel-on-tag.yml`       | deploy to vercel (production or preview)       | dispatch, call |
+| `release-on-tag.yml`             | create github release with notes               | dispatch, call |
 | `deploy-docker-compose.yml`      | deploy docker compose to remote server         | dispatch, call           |
 | `deploy.yml`                     | deploy a release to a target (Dokploy or ssh)  | dispatch, call           |
-| `deploy-on-release.yml`          | deploy a release tag to its channel's targets  | tag push, dispatch, call |
+| `deploy-on-release.yml`          | deploy a release tag to its channel's targets  | dispatch, call |
 | `preview.yml`                    | build + deploy a PR preview on Dokploy         | dispatch, call           |
 | `preview-cleanup.yml`            | remove a PR preview and its images             | PR closed, dispatch, call |
 
-the tag workflows are started by `bump-version.yml` via dispatch for the tags it creates (see [how release tags reach the tag workflows](#how-release-tags-reach-the-tag-workflows)); the `tag push` trigger covers tags you push yourself.
+the tag workflows are started by `bump-version.yml` via dispatch for the tags it creates (see [how release tags reach the tag workflows](#how-release-tags-reach-the-tag-workflows)); they have no `tag push` trigger, so a tag you push yourself starts nothing — run the workflow with the tag as input.
 
 ## how it works
 

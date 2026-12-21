@@ -405,7 +405,7 @@ export default class Init extends Command {
 
     this.log(ux.colorize("bold", "  next steps:\n"))
     this.log(`  1. ${hasSecrets ? "set the secrets listed above" : "set the GH_TOKEN secret in your repo settings"}`)
-    this.log(`  2. adjust push.branches / push.tags triggers for your repo`)
+    this.log(`  2. adjust the push.branches trigger of bump-version.yml for your repo`)
     this.log(`  3. configure .justactions.yml with your deploy targets (if using deploy workflow)`)
     this.log(`  4. commit and push:`)
     this.log(ux.colorize("dim", `     git add .github/ .justactions.yml && git commit -m "ci: add workflows" && git push`))

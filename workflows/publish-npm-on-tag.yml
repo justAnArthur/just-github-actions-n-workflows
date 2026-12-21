@@ -1,7 +1,7 @@
 # publish-npm-on-tag.yml
 # ---
-# publishes a package to an npm registry and creates a github release when a
-# version tag is pushed (e.g. "my-package@1.2.3").
+# publishes a package to an npm registry and creates a github release for a
+# version tag (e.g. "my-package@1.2.3").
 #
 # it runs for every release tag and skips, with a log line, a tag that isn't an
 # npm package: one whose annotation doesn't name "npm" (a crate, a Swift package, a
@@ -28,8 +28,10 @@
 # the GitHub release is created here unless the tag also deploys a docker image: then
 # publish-docker-on-tag.yml owns it.
 #
-# copy this file into your repo's `.github/workflows/` and adjust
-# the `push.tags` pattern to match your package naming convention.
+# copy this file into your repo's `.github/workflows/`. it is started only by
+# dispatch (workflow_dispatch with the `tag` input): bump-version dispatches it
+# for each new tag, and a republish is a manual run with the tag as input. a
+# pushed tag starts nothing, so nothing runs twice.
 #
 # can also be called as a reusable workflow:
 #
@@ -37,7 +39,7 @@
 #     publish:
 #       uses: justAnArthur/just-github-actions-n-workflows/.github/workflows/publish-npm-on-tag.yml@main
 #       with:
-#         tag: ${{ github.ref_name }}
+#         tag: ${{ inputs.tag }}
 #       secrets:
 #         NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 #
@@ -57,11 +59,9 @@
 # ---
 
 name: publish-npm-on-tag
-run-name: "publish-npm — ${{ inputs.tag || github.ref_name }}${{ inputs.dry_run == true && ' (dry run)' || '' }}"
+run-name: "publish-npm — ${{ inputs.tag }}${{ inputs.dry_run == true && ' (dry run)' || '' }}"
 
 on:
-  push:
-    tags: [ "**@*" ]
   workflow_dispatch:
     inputs:
       tag:
@@ -114,14 +114,14 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: ${{ inputs.tag }}
           fetch-depth: 1
 
       - name: Resolve tag metadata
         id: meta
         uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-tag-meta@main
         with:
-          tag: ${{ inputs.tag || github.ref_name }}
+          tag: ${{ inputs.tag }}
 
       - name: Skip tags not meant for npm
         if: steps.meta.outputs.has_annotation == 'true' && steps.meta.outputs.publish_npm != 'true'

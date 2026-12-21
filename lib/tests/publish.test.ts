@@ -4,7 +4,7 @@ import { join } from "node:path"
 import cargo from "../src/manifests/adapters/cargo"
 import { crateVersionExists, cratePublishOrder, type CargoMetadata } from "../src/crates"
 import { PUBLISH_WORKFLOWS, planPublishes } from "../src/release"
-import { loadWorkflows, planDispatch, runsOnTagPush } from "../src/workflow-dispatch"
+import { loadWorkflows, planDispatch } from "../src/workflow-dispatch"
 
 const pkg = (name: string, deps: [string, string | null, boolean][] = [], publish: string[] | null = null) => ({
   name, version: "0.2.0", manifest_path: `/ws/crates/${name}/Cargo.toml`, publish,
@@ -83,18 +83,19 @@ describe("publish workflows", async () => {
     for (const file of Object.values(PUBLISH_WORKFLOWS)) expect(files).toContain(file)
   })
 
-  test("crates and swift-mirror run on release tags and bump-version can dispatch them", () => {
+  test("crates, swift-mirror and npm are started by bump-version dispatch", () => {
     for (const file of ["publish-crates-on-tag.yml", "publish-swift-mirror-on-tag.yml", "publish-npm-on-tag.yml"]) {
       const w = workflows.find((x) => x.file === file)!
-      expect(runsOnTagPush(w.on, "kit-a@1.0.0")).toBe(true)
+      expect(w.on.push).toBeUndefined()
       expect(planDispatch(w, "kit-a@1.0.0")).toEqual({ file, inputs: { tag: "kit-a@1.0.0" } })
       expect(w.on.workflow_dispatch.inputs.dry_run).toMatchObject({ type: "boolean", default: false })
     }
   })
 
-  test("the maven stub never runs on a tag", () => {
+  test("the maven stub is dispatched like the rest and only warns", () => {
     const w = workflows.find((x) => x.file === "publish-maven-central-on-tag.yml")!
-    expect(runsOnTagPush(w.on, "kit-a@1.0.0")).toBe(false)
+    expect(planDispatch(w, "kit-a@1.0.0")).toEqual({ file: w.file, inputs: { tag: "kit-a@1.0.0" } })
+    expect(readFileSync(join(dir, w.file), "utf-8")).not.toMatch(/\bexit 1\b/)
   })
 
   test("npm publishes with provenance only from a public repo", () => {

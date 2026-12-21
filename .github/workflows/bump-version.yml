@@ -28,18 +28,19 @@
 # the promoted prerelease channel and major (e.g. 5.x canary) are deleted;
 # other channels and majors (6.0.0-beta.4) stay.
 #
-# release tags are pushed with GITHUB_TOKEN, and GitHub never starts
-# workflows from pushes made with that token. so after tagging, this
-# workflow dispatches every installed workflow whose `push.tags` filter
-# matches a new tag (publish-npm-on-tag, publish-docker-on-tag,
-# release-on-tag, deploy-vercel-on-tag, and copies of them) on the tag
-# ref, with the tag as their `tag` input. that's why it needs
-# `actions: write` — a reusable-workflow caller must grant it too.
+# the tag workflows (publish-npm-on-tag, publish-docker-on-tag, release-on-tag,
+# deploy-vercel-on-tag, and copies of them) have no push trigger: the only way
+# they start is dispatch. after tagging, this workflow dispatches every installed
+# workflow that declares a `workflow_dispatch` `tag` input, on the tag ref, with
+# the tag as that input. that's why it needs `actions: write` — a reusable-workflow
+# caller must grant it too. it always runs, whoever pushed the tags (GitHub creates
+# no tag events for a push of more than three tags anyway). to republish a tag,
+# run its workflow by hand with the tag as input.
 #
-# with RELEASE_DEPLOY_KEY set, the bump commit and tags are pushed over SSH
-# with that key instead, and pushes made with a deploy key DO start
-# workflows: the tag workflows start by themselves, so the dispatch step is
-# skipped (it would publish a second time).
+# with RELEASE_DEPLOY_KEY set, the bump commit and tags are pushed over SSH with
+# that key instead of GITHUB_TOKEN. the tags start nothing by themselves; the
+# bump commit, unlike one pushed with GITHUB_TOKEN, starts the repo's own
+# `on: push` workflows (CI, deploys).
 #
 # a release group member can live in a git submodule (e.g. swift/ pointing at a
 # private Swift mirror): its version is committed, tagged (plain semver) and pushed
@@ -119,7 +120,7 @@ on:
         default: "canary"
     secrets:
       RELEASE_DEPLOY_KEY:
-        description: "write deploy key of this repo; pushes the bump commit and tags past a ruleset that only deploy keys may bypass, and starts the tag workflows by itself (no dispatch)"
+        description: "write deploy key of this repo; pushes the bump commit and tags past a ruleset that only deploy keys may bypass"
         required: false
       GH_TOKEN:
         description: "optional PAT for private packages / cross-repo registry access (falls back to GITHUB_TOKEN)"
@@ -140,8 +141,6 @@ jobs:
   bump-version:
     runs-on: ${{ fromJSON(vars.JUSTACTIONS_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 15
-    env:
-      RELEASE_PUSH_BY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY != '' }}
     # under workflow_call, event_name and head_commit are the caller's (e.g. push)
     if: >-
       github.event_name == 'workflow_dispatch' ||
@@ -188,7 +187,7 @@ jobs:
           co_author_email: ${{ steps.git_user.outputs.co_author_email }}
 
       - name: Dispatch tag-triggered workflows
-        if: ${{ !cancelled() && steps.bump.outputs.tags != '' && env.RELEASE_PUSH_BY_KEY != 'true' }}
+        if: ${{ !cancelled() && steps.bump.outputs.tags != '' }}
         uses: justAnArthur/just-github-actions-n-workflows/actions/dispatch-tag-workflows@main
         with:
           tags: ${{ steps.bump.outputs.tags }}

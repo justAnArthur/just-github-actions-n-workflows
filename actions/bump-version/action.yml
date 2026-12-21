@@ -42,8 +42,8 @@ outputs:
   tags:
     description: >
       JSON array of the release tags this run created and pushed (e.g. '["@scope/pkg@1.2.3"]').
-      Empty when nothing was bumped. Tags pushed with GITHUB_TOKEN don't start `on: push: tags`
-      workflows — pass this to the dispatch-tag-workflows action.
+      Empty when nothing was bumped. The tag workflows have no push trigger — pass this to the
+      dispatch-tag-workflows action, the only way they start.
     value: ${{ steps.run.outputs.tags }}
 
 runs:

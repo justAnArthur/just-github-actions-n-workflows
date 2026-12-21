@@ -4,7 +4,8 @@ import {
   loadWorkflows,
   parseTagList,
   planDispatch,
-  runsOnTagPush
+  pushTagTriggers,
+  takesTag
 } from "@justanarthur/just-github-actions-n-workflows-lib/workflow-dispatch"
 
 log.group("dispatch-tag-workflows")
@@ -23,10 +24,17 @@ if (tags.length === 0) {
   const workflows = await loadWorkflows(dir)
   log.info(`scanned ${workflows.length} workflow file(s) in ${dir}`)
 
+  const stale = pushTagTriggers(workflows)
+  if (stale.length > 0) {
+    for (const file of stale) log.error(`${file} has an on.push.tags trigger — remove it: bump-version dispatches the tag workflows, so a tag push would start it twice`)
+    log.groupEnd()
+    process.exit(1)
+  }
+
   for (const tag of tags) {
-    const triggered = workflows.filter((w) => runsOnTagPush(w.on, tag))
+    const triggered = workflows.filter(takesTag)
     if (triggered.length === 0) {
-      log.info(`${tag}: no installed workflow runs on this tag`)
+      log.info(`${tag}: no installed workflow takes a tag input`)
       continue
     }
 
@@ -34,9 +42,10 @@ if (tags.length === 0) {
       const plan = planDispatch(workflow, tag)
       if (!plan) {
         log.warn(
-          `${workflow.file} runs on push of ${tag} but can't be dispatched ` +
-          `(needs a workflow_dispatch trigger whose only required input is "tag") — it will not run`
+          `${workflow.file} takes a tag but can't be dispatched ` +
+          `(its only required workflow_dispatch input must be "tag") — it will not run for ${tag}`
         )
+        failures++
         continue
       }
 

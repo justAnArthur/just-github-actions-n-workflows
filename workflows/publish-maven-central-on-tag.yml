@@ -8,7 +8,8 @@
 # MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD (portal token), MAVEN_GPG_PRIVATE_KEY,
 # MAVEN_GPG_PASSPHRASE. it comes with the first JVM consumer.
 #
-# it has no tag trigger on purpose, so installing it changes nothing; dispatching
+# it is dispatched for every release tag like the other tag workflows, and skips,
+# with a log line, a tag whose annotation doesn't name "maven". for a maven tag
 # it only says what it would publish.
 # ---
 
@@ -32,7 +33,37 @@ permissions:
   contents: read
 
 jobs:
+  resolve-meta:
+    runs-on: ${{ fromJSON(vars.JUSTACTIONS_RUNS_ON || '"ubuntu-latest"') }}
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      publish_maven: ${{ steps.meta.outputs.publish_maven }}
+    steps:
+      # the tag's annotation (its deploy targets) decides; resolve-tag-meta fetches the
+      # annotated tag with these credentials when the checkout lacks it
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 1
+
+      - name: Resolve tag metadata
+        id: meta
+        uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-tag-meta@main
+        with:
+          tag: ${{ inputs.tag }}
+
+      - name: Skip tags not meant for maven
+        if: steps.meta.outputs.publish_maven != 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          TARGETS: ${{ steps.meta.outputs.deploy_targets }}
+        run: echo "$TAG is not a maven module (deploy targets $TARGETS), nothing to publish"
+
   publish-maven-central:
+    needs: resolve-meta
+    if: needs.resolve-meta.outputs.publish_maven == 'true'
     runs-on: ${{ fromJSON(vars.JUSTACTIONS_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 5
     steps:

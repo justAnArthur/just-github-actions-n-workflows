@@ -3,25 +3,16 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   dispatchWorkflow,
-  globToRegExp,
   loadWorkflows,
   normalizeOn,
   parseTagList,
   planDispatch,
-  runsOnTagPush
+  pushTagTriggers,
+  takesTag
 } from "../src/workflow-dispatch"
 
 const TEMPLATES = join(import.meta.dir, "..", "..", "workflows")
 const SCOPED = "@scope/pkg@1.2.3"
-
-// GitHub's own filter globs, which decide a real tag push: `*` stops at `/`,
-// `**` crosses it. globToRegExp is looser on purpose, so it can't catch this.
-function githubGlob(pattern: string): RegExp {
-  const source = pattern
-    .replace(/[.+?^${}()|[\]\\]/g, "\\$&")
-    .replace(/\*\*|\*/g, (star) => (star === "**" ? ".*" : "[^/]*"))
-  return new RegExp(`^${source}$`)
-}
 
 describe("parseTagList", () => {
   test("reads a JSON array", () => {
@@ -38,78 +29,56 @@ describe("parseTagList", () => {
   })
 })
 
-describe("globToRegExp", () => {
-  test("`*@*` matches scoped and unscoped package tags", () => {
-    expect(globToRegExp("*@*")!.test(SCOPED)).toBe(true)
-    expect(globToRegExp("*@*")!.test("pkg@1.0.0")).toBe(true)
-    expect(globToRegExp("*@*")!.test("v1.0.0")).toBe(false)
+describe("takesTag", () => {
+  test("a workflow takes a tag when workflow_dispatch declares a tag input", () => {
+    expect(takesTag({ file: "x.yml", on: normalizeOn({ workflow_dispatch: { inputs: { tag: { required: true } } } }) })).toBe(true)
   })
 
-  test("narrowed patterns only match their package", () => {
-    expect(globToRegExp("@scope/api@*")!.test("@scope/api@1.0.0")).toBe(true)
-    expect(globToRegExp("@scope/api@*")!.test("@scope/web@1.0.0")).toBe(false)
-  })
-
-  test("supports ?, + and character classes", () => {
-    expect(globToRegExp("v[0-9]+.0.0")!.test("v12.0.0")).toBe(true)
-    expect(globToRegExp("vv?1")!.test("v1")).toBe(true)
-  })
-
-  test("escapes regex metacharacters", () => {
-    expect(globToRegExp("a.b")!.test("axb")).toBe(false)
+  test("push tag filters, a bare dispatch and other inputs do not count", () => {
+    expect(takesTag({ file: "x.yml", on: normalizeOn({ push: { tags: ["**@*"] } }) })).toBe(false)
+    expect(takesTag({ file: "x.yml", on: normalizeOn({ workflow_dispatch: null }) })).toBe(false)
+    expect(takesTag({ file: "x.yml", on: normalizeOn({ workflow_dispatch: { inputs: { env: {} } } }) })).toBe(false)
   })
 })
 
-describe("runsOnTagPush", () => {
-  test("honours tags filters with negation", () => {
-    const on = normalizeOn({ push: { tags: ["*@*", "!*@*-canary.*"] } })
-    expect(runsOnTagPush(on, SCOPED)).toBe(true)
-    expect(runsOnTagPush(on, "@scope/pkg@1.2.3-canary.0")).toBe(false)
+describe("pushTagTriggers", () => {
+  test("names the workflows that still start on a tag push", () => {
+    const workflows = [
+      { file: "a.yml", on: normalizeOn({ push: { tags: ["**@*"] }, workflow_dispatch: { inputs: { tag: {} } } }) },
+      { file: "b.yml", on: normalizeOn({ push: { branches: ["main"] } }) },
+      { file: "c.yml", on: normalizeOn({ workflow_dispatch: { inputs: { tag: {} } } }) }
+    ]
+    expect(pushTagTriggers(workflows)).toEqual(["a.yml"])
   })
 
-  test("honours tags-ignore", () => {
-    const on = normalizeOn({ push: { "tags-ignore": ["v*"] } })
-    expect(runsOnTagPush(on, SCOPED)).toBe(true)
-    expect(runsOnTagPush(on, "v1.0.0")).toBe(false)
-  })
-
-  test("branch-only, unfiltered and push-less workflows are not tag workflows", () => {
-    expect(runsOnTagPush(normalizeOn({ push: { branches: ["main"] } }), SCOPED)).toBe(false)
-    expect(runsOnTagPush(normalizeOn("push"), SCOPED)).toBe(false)
-    expect(runsOnTagPush(normalizeOn(["push", "pull_request"]), SCOPED)).toBe(false)
-    expect(runsOnTagPush(normalizeOn({ workflow_dispatch: null }), SCOPED)).toBe(false)
+  test("leaves a workflow without a tag input alone, whatever its tag trigger", () => {
+    const ci = { file: "ci.yml", on: normalizeOn({ push: { tags: ["v*"] } }) }
+    expect(pushTagTriggers([ci])).toEqual([])
   })
 })
 
 describe("planDispatch", () => {
-  test("passes the tag input when declared", () => {
-    const on = normalizeOn({ push: { tags: ["*@*"] }, workflow_dispatch: { inputs: { tag: { required: true } } } })
+  test("passes the tag input", () => {
+    const on = normalizeOn({ workflow_dispatch: { inputs: { tag: { required: true } } } })
     expect(planDispatch({ file: "x.yml", on }, SCOPED)).toEqual({ file: "x.yml", inputs: { tag: SCOPED } })
   })
 
-  test("dispatches without inputs when none are declared", () => {
-    const on = normalizeOn({ push: { tags: ["*@*"] }, workflow_dispatch: null })
-    expect(planDispatch({ file: "x.yml", on }, SCOPED)).toEqual({ file: "x.yml", inputs: {} })
-  })
-
   test("refuses when another required input has no default", () => {
-    const on = normalizeOn({
-      push: { tags: ["*@*"] },
-      workflow_dispatch: { inputs: { tag: { required: true }, env: { required: true } } }
-    })
+    const on = normalizeOn({ workflow_dispatch: { inputs: { tag: { required: true }, env: { required: true } } } })
     expect(planDispatch({ file: "x.yml", on }, SCOPED)).toBeNull()
   })
 
-  test("refuses without a workflow_dispatch trigger", () => {
+  test("refuses a workflow without a tag input, whatever its push filter says", () => {
+    expect(planDispatch({ file: "x.yml", on: normalizeOn({ push: { tags: ["*@*"] }, workflow_dispatch: null }) }, SCOPED)).toBeNull()
     expect(planDispatch({ file: "x.yml", on: normalizeOn({ push: { tags: ["*@*"] } }) }, SCOPED)).toBeNull()
   })
 })
 
 describe("toolkit templates", () => {
-  test("every tag-triggered template is found and dispatchable with the tag", async () => {
+  test("every tag workflow template is selected and dispatchable with the tag", async () => {
     const workflows = await loadWorkflows(TEMPLATES)
     const plans = workflows
-      .filter((w) => runsOnTagPush(w.on, SCOPED))
+      .filter(takesTag)
       .map((w) => planDispatch(w, SCOPED))
 
     expect(plans.map((p) => p?.file).sort()).toEqual([
@@ -117,6 +86,7 @@ describe("toolkit templates", () => {
       "deploy-vercel-on-tag.yml",
       "publish-crates-on-tag.yml",
       "publish-docker-on-tag.yml",
+      "publish-maven-central-on-tag.yml",
       "publish-npm-on-tag.yml",
       "publish-swift-mirror-on-tag.yml",
       "release-on-tag.yml"
@@ -162,31 +132,28 @@ describe("dispatchWorkflow", () => {
   })
 })
 
-describe("tag workflow filters", () => {
-  test("`*@*` doesn't fire for a scoped tag on GitHub; `**@*` does", () => {
-    expect(githubGlob("*@*").test(SCOPED)).toBe(false)
-    expect(githubGlob("**@*").test(SCOPED)).toBe(true)
-    expect(githubGlob("**@*").test("pkg@1.0.0")).toBe(true)
-  })
+describe("tag workflows", () => {
+  const dirs = [TEMPLATES, join(import.meta.dir, "..", "..", ".github", "workflows")]
 
-  for (const dir of [TEMPLATES, join(import.meta.dir, "..", "..", ".github", "workflows")]) {
-    test(`every tag workflow in ${dir.split("/").slice(-2).join("/")} fires on a scoped tag push`, async () => {
-      const tagged = (await loadWorkflows(dir)).filter((w) => w.on.push?.tags)
-      const silent = tagged
-        .filter((w) => ![w.on.push.tags].flat().some((p: string) => !p.startsWith("!") && githubGlob(p).test(SCOPED)))
-        .map((w) => w.file)
-      expect(tagged.length).toBeGreaterThan(0)
-      expect(silent).toEqual([])
+  // dispatch is the only way a tag workflow starts: a tag pushed by a person or a deploy key
+  // would start it a second time, and GitHub creates no tag events for a push of over three tags
+  for (const dir of dirs) {
+    test(`none in ${dir.split("/").slice(-2).join("/")} has a push.tags trigger, each takes a tag`, async () => {
+      const tagWorkflows = (await loadWorkflows(dir)).filter((w) => w.file.endsWith("-on-tag.yml") || w.file === "deploy-on-release.yml")
+      expect(tagWorkflows.length).toBeGreaterThan(0)
+      for (const w of tagWorkflows) {
+        expect(w.on.push?.tags, w.file).toBeUndefined()
+        expect(takesTag(w), w.file).toBe(true)
+        expect(w.on.workflow_dispatch.inputs.tag.required, w.file).toBe(true)
+      }
     })
   }
-})
 
-
-describe("bump-version.yml dispatch", () => {
-  test("the dispatch step is skipped when a deploy key pushes, which starts the tag workflows itself", () => {
+  test("bump-version dispatches whenever tags were made, whoever pushed them", () => {
     const wf = Bun.YAML.parse(readFileSync(join(TEMPLATES, "bump-version.yml"), "utf-8")) as any
     const step = wf.jobs["bump-version"].steps.find((s: any) => s.name === "Dispatch tag-triggered workflows")
-    expect(wf.jobs["bump-version"].env.RELEASE_PUSH_BY_KEY).toBe("${{ secrets.RELEASE_DEPLOY_KEY != '' }}")
-    expect(step.if).toContain("env.RELEASE_PUSH_BY_KEY != 'true'")
+    expect(step.if).not.toContain("RELEASE_DEPLOY_KEY")
+    expect(step.if).not.toContain("RELEASE_PUSH_BY_KEY")
+    expect(wf.jobs["bump-version"].env).toBeUndefined()
   })
 })
