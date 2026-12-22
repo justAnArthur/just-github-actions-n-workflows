@@ -21,7 +21,7 @@ const client = createDokployClient("https://dokploy.test", "key", async (url) =>
     ? JSON.stringify(polls++ < 1 ? [] : [{ deploymentId: "d1", status: "done", description: "r1", createdAt: "2026-01-01T00:00:00Z" }])
     : ""))
 await client.deployCompose("c1", "title", "r1")
-const { deploymentId } = await waitForDeployment(client, "c1", "r1", { timeoutMs: 1000, intervalMs: 1 })
+const { deploymentId } = await waitForDeployment(client, "c1", { description: "r1", idsBefore: [] }, { timeoutMs: 1000, intervalMs: 1 })
 console.log(JSON.stringify({ deploymentId, env: dropEnvKeys(mergeEnv("A=1", "B=2"), ["A"]) }))
 `
 

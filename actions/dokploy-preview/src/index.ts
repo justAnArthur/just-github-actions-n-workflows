@@ -7,6 +7,12 @@ const environmentId = getRequiredEnv("DOKPLOY_ENVIRONMENT_ID")
 const name = getRequiredEnv("DOKPLOY_NAME")
 const client = clientFromEnv()
 
+function fromUpsert(input: string): string {
+  const value = getEnv(`DOKPLOY_${input.toUpperCase()}`)
+  if (!value) throw new Error(`mode wait needs the ${input} input, set it to the ${input} output of upsert`)
+  return value
+}
+
 log.group(`dokploy-preview ${mode} ${name}`)
 
 const existing = await findComposeByName(client, environmentId, name)
@@ -75,12 +81,11 @@ switch (mode) {
     if (!existing) throw new Error(`no compose named ${name} in environment ${environmentId}`)
     setOutput("compose_id", existing.composeId)
     setOutput("app_name", (await client.getCompose(existing.composeId)).appName)
-    await waitAndReport(
-      client,
-      existing.composeId,
-      getRequiredEnv("DOKPLOY_DEPLOYMENT_DESCRIPTION"),
-      timeoutMsFromEnv("DOKPLOY_TIMEOUT_MINUTES", 30)
-    )
+    const started = {
+      description: fromUpsert("deployment_description"),
+      idsBefore: JSON.parse(fromUpsert("deployment_ids_before")) as string[]
+    }
+    await waitAndReport(client, existing.composeId, started, timeoutMsFromEnv("DOKPLOY_TIMEOUT_MINUTES", 30))
     break
   }
 

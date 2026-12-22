@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { createDokployClient, type DokployClient, type DokployDeployment, waitForDeployment } from "../src/client"
+import { createDokployClient, DeploymentTimeoutError, type DokployClient, type DokployDeployment, waitForDeployment } from "../src/client"
 import { dropEnvKeys, mergeEnv, parseEnvLines } from "../src/env"
 
 describe("mergeEnv", () => {
@@ -165,46 +165,88 @@ function stubClient(...polls: DokployDeployment[][]) {
 }
 
 const fast = { timeoutMs: 200, intervalMs: 5 }
+const short = { timeoutMs: 30, intervalMs: 5 }
+const ours = { description: "ours", idsBefore: ["old"] }
+// what dokploy leaves of a git-sourced compose's deployment once it has finished
+const rewritten = (id: string, status: string) => deployment(id, status, "Commit: abc123")
+
+const failureOf = (client: ReturnType<typeof stubClient>, options = fast) =>
+  waitForDeployment(client, "c1", ours, options).then(
+    () => {
+      throw new Error("did not fail")
+    },
+    (error: Error) => error
+  )
 
 describe("waitForDeployment", () => {
-  const other = deployment("other", "done", "theirs")
+  const old = rewritten("old", "done")
 
   test("returns the deployment with its description once it is done, whatever else finishes", async () => {
+    const theirs = deployment("theirs", "done", "theirs")
     const client = stubClient(
-      [other],
-      [other, deployment("mine", "running", "ours")],
-      [deployment("later", "done", "theirs"), deployment("mine", "done", "ours"), other]
+      [old, theirs],
+      [old, theirs, deployment("mine", "running", "ours")],
+      [deployment("later", "done", "theirs"), deployment("mine", "done", "ours"), theirs, old]
     )
-    expect((await waitForDeployment(client, "c1", "ours", fast)).deploymentId).toBe("mine")
+    expect((await waitForDeployment(client, "c1", ours, fast)).deploymentId).toBe("mine")
     expect(client.calls()).toBe(3)
   })
 
-  // dokploy rewrites the description of a git-sourced compose's deployment when it finishes
+  test("finds a deployment that finished before the wait began", async () => {
+    const client = stubClient([old, deployment("mine", "done", "ours"), rewritten("theirs", "done")])
+    expect((await waitForDeployment(client, "c1", ours, fast)).deploymentId).toBe("mine")
+  })
+
   test("follows the deployment by id once it was seen", async () => {
-    const client = stubClient([deployment("mine", "running", "ours")], [deployment("mine", "done", "Commit: abc")])
-    expect((await waitForDeployment(client, "c1", "ours", fast)).deploymentId).toBe("mine")
+    const client = stubClient([deployment("mine", "running", "ours")], [rewritten("mine", "done")])
+    expect((await waitForDeployment(client, "c1", ours, fast)).deploymentId).toBe("mine")
   })
 
   test("looks for a deployment not yet listed at least once a second", async () => {
     const client = stubClient([], [deployment("mine", "done", "ours")])
-    expect((await waitForDeployment(client, "c1", "ours", { timeoutMs: 1500, intervalMs: 60_000 })).deploymentId).toBe("mine")
+    expect((await waitForDeployment(client, "c1", ours, { timeoutMs: 1500, intervalMs: 60_000 })).deploymentId).toBe("mine")
   })
 
-  test("times out when only other deployments are listed", async () => {
-    const client = stubClient([other])
-    await expect(waitForDeployment(client, "c1", "ours", { timeoutMs: 30, intervalMs: 5 })).rejects.toThrow(/no deployment described "ours"/)
+  // a git-sourced deployment that fails at once is rewritten before it is ever seen
+  test("stops at once when new rewritten deployments ended and ours was never seen", async () => {
+    const client = stubClient([old], [rewritten("n2", "error"), rewritten("n1", "done"), old])
+    const error = await failureOf(client, { timeoutMs: 60_000, intervalMs: 5 })
+    expect(error.message).toBe(
+      'compose c1 lists no deployment described "ours", but new ones ended: n2 (error), n1 (done). ' +
+      "dokploy replaces the description of git-sourced deployments, so ours can't be told from somebody else's"
+    )
+    expect(error).not.toBeInstanceOf(DeploymentTimeoutError)
+    expect(error.cause).toBeUndefined()
+    expect(client.calls()).toBe(2)
+  })
+
+  test.each<[string, DokployDeployment[]]>([
+    ["nothing new is listed", [old]],
+    ["the new one is somebody else's, still described", [deployment("theirs", "done", ""), old]],
+    ["the new one is still running", [deployment("theirs", "running", "theirs"), old]]
+  ])("times out saying ours never started when %s", async (_, rows) => {
+    const error = await failureOf(stubClient(rows), short)
+    expect(error).toBeInstanceOf(DeploymentTimeoutError)
+    expect(error.message).toEndWith('no deployment described "ours" started')
+  })
+
+  test("names a deployment that is no longer listed", async () => {
+    const error = await failureOf(stubClient([deployment("mine", "running", "ours")], [old]), short)
+    expect(error).toBeInstanceOf(DeploymentTimeoutError)
+    expect(error.message).toEndWith("deployment mine is no longer listed")
   })
 
   test.each(["error", "cancelled"])("throws with the deployment as cause when it ends %s", async (status) => {
     const failed = deployment("mine", status, "ours")
-    const error = await waitForDeployment(stubClient([other, failed]), "c1", "ours", fast).catch((e) => e)
+    const error = await failureOf(stubClient([old, failed]))
     expect(error.message).toContain(`deployment mine of compose c1 ended with status "${status}"`)
     expect(error.cause).toEqual(failed)
   })
 
   test("times out while the deployment keeps running", async () => {
-    const client = stubClient([deployment("mine", "running", "ours")])
-    await expect(waitForDeployment(client, "c1", "ours", { timeoutMs: 30, intervalMs: 5 })).rejects.toThrow(/timed out.*still "running"/)
+    const error = await failureOf(stubClient([deployment("mine", "running", "ours")]), short)
+    expect(error).toBeInstanceOf(DeploymentTimeoutError)
+    expect(error.message).toMatch(/timed out.*still "running"/)
   })
 })
 

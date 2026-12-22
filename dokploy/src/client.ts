@@ -148,21 +148,29 @@ export interface WaitOptions {
   intervalMs?: number
 }
 
-// `description` is the one given to deployCompose, unique to that deploy.
-// the failed deployment rides along as `cause` so callers can still report its id and status
+export interface StartedDeployment {
+  // the one given to deployCompose, unique to that deploy
+  description: string
+  // the ids listDeployments gave before that deploy
+  idsBefore: string[]
+}
+
+export class DeploymentTimeoutError extends Error {}
+
+// the failed or unfinished deployment rides along as `cause` so callers can still report its id and status
 export async function waitForDeployment(
   client: Pick<DokployClient, "listDeployments">,
   composeId: string,
-  description: string,
+  { description, idsBefore }: StartedDeployment,
   { timeoutMs, intervalMs = 5_000 }: WaitOptions
 ): Promise<DokployDeployment> {
   const deadline = Date.now() + timeoutMs
+  const before = new Set(idsBefore)
   let deploymentId: string | undefined
 
   while (true) {
     const deployments = await client.listDeployments(composeId)
-    // dokploy rewrites the description of a git-sourced compose's deployment when it finishes,
-    // so it is followed by id once seen
+    // followed by id once seen, as dokploy may rewrite its description
     const found = deployments.find((d) => deploymentId ? d.deploymentId === deploymentId : d.description === description)
     deploymentId ??= found?.deploymentId
     if (found?.status === "done") return found
@@ -170,11 +178,24 @@ export async function waitForDeployment(
       throw new Error(`dokploy deployment ${found.deploymentId} of compose ${composeId} ended with status "${found.status}"`, { cause: found })
     }
 
+    if (!deploymentId) {
+      // dokploy writes "Commit: <hash>" over the description of a git-sourced deployment when it
+      // finishes, so one of these may be ours; any other description shows it is not
+      const rewritten = deployments.filter((d) => !before.has(d.deploymentId) && d.status !== "running" && d.description?.startsWith("Commit: "))
+      if (rewritten.length) {
+        const ended = rewritten.map((d) => `${d.deploymentId} (${d.status})`).join(", ")
+        throw new Error(`compose ${composeId} lists no deployment described "${description}", but new ones ended: ${ended}. ` +
+          "dokploy replaces the description of git-sourced deployments, so ours can't be told from somebody else's")
+      }
+    }
+
     // until it is seen, poll often enough to catch it before that rewrite
     const pause = deploymentId ? intervalMs : Math.min(intervalMs, 1_000)
     if (Date.now() + pause > deadline) {
-      const state = found ? `deployment ${found.deploymentId} still "${found.status}"` : `no deployment described "${description}" listed`
-      throw new Error(`timed out after ${Math.round(timeoutMs / 1000)}s waiting for compose ${composeId}: ${state}`, { cause: found })
+      const state = !deploymentId ? `no deployment described "${description}" started`
+        : found ? `deployment ${deploymentId} still "${found.status}"`
+        : `deployment ${deploymentId} is no longer listed`
+      throw new DeploymentTimeoutError(`timed out after ${Math.round(timeoutMs / 1000)}s waiting for compose ${composeId}: ${state}`, { cause: found })
     }
     await sleep(pause)
   }

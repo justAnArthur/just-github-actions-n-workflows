@@ -343,6 +343,7 @@ jobs:
           environment_id: ${{ needs.prepare.outputs.environment_id }}
           name: ${{ needs.prepare.outputs.name }}
           deployment_description: ${{ steps.upsert.outputs.deployment_description }}
+          deployment_ids_before: ${{ steps.upsert.outputs.deployment_ids_before }}
           timeout_minutes: "30"
 
       - name: Wait for the preview to answer

@@ -11,11 +11,11 @@ description: >
   mode delete: deletes the compose by name (and its volumes unless
   delete_volumes is false). A missing compose is not an error (found=false).
 
-  mode wait: waits for the deployment that has deployment_description.
+  mode wait: waits for the deployment that upsert started.
   Use it to act while a deploy is pending, e.g. seed a database:
-  1) upsert with wait "false" — outputs app_name and deployment_description;
+  1) upsert with wait "false" — outputs app_name, deployment_description and deployment_ids_before;
   2) your own steps against <app_name>-<service>-1;
-  3) wait with the same environment_id + name and that deployment_description.
+  3) wait with the same environment_id + name and those two outputs.
 
 inputs:
   url:
@@ -61,6 +61,10 @@ inputs:
     description: "Which deployment to wait for (wait mode, required; the deployment_description output of upsert)"
     required: false
     default: ""
+  deployment_ids_before:
+    description: "Deployments listed before that one was started (wait mode, required; the deployment_ids_before output of upsert)"
+    required: false
+    default: ""
   timeout_minutes:
     description: "How long to wait for the deployment before failing (upsert with wait, and wait mode)"
     required: false
@@ -81,11 +85,14 @@ outputs:
     description: "ID of the finished deployment (empty when not waited for)"
     value: ${{ steps.run.outputs.deployment_id }}
   status:
-    description: "Final deployment status: done, error, cancelled, timeout, or queued when wait is false"
+    description: "Final deployment status: done, error, cancelled, timeout, unknown (it could not be read or told apart), or queued when wait is false"
     value: ${{ steps.run.outputs.status }}
   deployment_description:
     description: "Unique description of the deployment upsert started; pass it to mode wait"
     value: ${{ steps.run.outputs.deployment_description }}
+  deployment_ids_before:
+    description: "JSON array of the deployment ids listed before upsert started its deploy; pass it to mode wait"
+    value: ${{ steps.run.outputs.deployment_ids_before }}
   found:
     description: "true when a compose with this name already existed"
     value: ${{ steps.run.outputs.found }}
@@ -120,6 +127,7 @@ runs:
         DOKPLOY_DEPLOY: ${{ inputs.deploy }}
         DOKPLOY_WAIT: ${{ inputs.wait }}
         DOKPLOY_DEPLOYMENT_DESCRIPTION: ${{ inputs.deployment_description }}
+        DOKPLOY_DEPLOYMENT_IDS_BEFORE: ${{ inputs.deployment_ids_before }}
         DOKPLOY_TIMEOUT_MINUTES: ${{ inputs.timeout_minutes }}
         DOKPLOY_DELETE_VOLUMES: ${{ inputs.delete_volumes }}
       run: bun run ${{ github.action_path }}/src/index.ts
