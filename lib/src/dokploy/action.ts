@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto"
 import { getEnv, getRequiredEnv, log, setOutput } from "../github"
-import { createDokployClient, type DokployClient, type DokployDeployment, triggerDeployment, waitForDeployment } from "./client"
+import { createDokployClient, DeploymentTimeoutError, type DokployClient, type DokployDeployment, type StartedDeployment, waitForDeployment } from "@justanarthur/just-github-actions-n-workflows-dokploy"
 
 export function clientFromEnv(): DokployClient {
   return createDokployClient(getRequiredEnv("DOKPLOY_URL"), getRequiredEnv("DOKPLOY_API_KEY"))
@@ -17,19 +18,19 @@ export function timeoutMsFromEnv(name: string, fallbackMinutes: number): number 
   return minutes * 60_000
 }
 
-// sets deployment_id + status and fails the step when the deployment fails or times out
-export async function waitAndReport(client: DokployClient, composeId: string, previousId: string, timeoutMs: number): Promise<void> {
-  log.info(`waiting up to ${timeoutMs / 60_000} min for a deployment newer than ${previousId || "(none)"}`)
+// sets deployment_id + status and fails the step unless the deployment is done
+export async function waitAndReport(client: DokployClient, composeId: string, started: StartedDeployment, timeoutMs: number): Promise<void> {
+  log.info(`waiting up to ${timeoutMs / 60_000} min for deployment "${started.description}"`)
   try {
-    const deployment = await waitForDeployment(client, composeId, previousId, { timeoutMs })
+    const deployment = await waitForDeployment(client, composeId, started, { timeoutMs })
     setOutput("deployment_id", deployment.deploymentId)
     setOutput("status", deployment.status)
     log.info(`deployment ${deployment.deploymentId} done`)
   } catch (error) {
-    const failed = (error as Error).cause as DokployDeployment | undefined
-    const finished = failed?.status === "error" || failed?.status === "cancelled"
-    setOutput("deployment_id", failed?.deploymentId ?? "")
-    setOutput("status", finished ? failed!.status : "timeout")
+    const deployment = (error as Error).cause as DokployDeployment | undefined
+    const failed = deployment?.status === "error" || deployment?.status === "cancelled"
+    setOutput("deployment_id", deployment?.deploymentId ?? "")
+    setOutput("status", failed ? deployment.status : error instanceof DeploymentTimeoutError ? "timeout" : "unknown")
     log.error((error as Error).message)
     process.exit(1)
   }
@@ -40,12 +41,18 @@ export async function deployAndReport(
   composeId: string,
   { title, wait, timeoutMs }: { title?: string; wait: boolean; timeoutMs: number }
 ): Promise<void> {
-  const previousId = await triggerDeployment(client, composeId, title)
-  setOutput("previous_deployment_id", previousId)
+  // found again by its description, so that somebody else's deploy is never taken for ours
+  const started: StartedDeployment = {
+    description: randomUUID(),
+    idsBefore: (await client.listDeployments(composeId)).map((d) => d.deploymentId)
+  }
+  await client.deployCompose(composeId, title || undefined, started.description)
+  setOutput("deployment_description", started.description)
+  setOutput("deployment_ids_before", JSON.stringify(started.idsBefore))
   log.info(`deployment of compose ${composeId} queued`)
 
   if (wait) {
-    await waitAndReport(client, composeId, previousId, timeoutMs)
+    await waitAndReport(client, composeId, started, timeoutMs)
   } else {
     setOutput("deployment_id", "")
     setOutput("status", "queued")

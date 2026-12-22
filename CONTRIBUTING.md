@@ -6,7 +6,7 @@ Thanks for taking the time to contribute. This repo is a generic CI/CD toolkit �
 
 - All commits must follow the project's [conventional commit format](.github/git-commit-instructions.md) — type and scope are mandatory.
 - Code style lives in [`.github/copilot-instructions.md`](.github/copilot-instructions.md). The short version: TypeScript, ESM, Bun, no banner comments, no docblocks on non-public exports.
-- Shared logic belongs in `lib/`. Do not duplicate code between actions.
+- Shared logic belongs in `lib/` (the Dokploy client and env helpers in `dokploy/`). Do not duplicate code between actions.
 - Keep PRs focused. One concern per PR — separate bug fixes from new features from refactors.
 
 ## Local setup

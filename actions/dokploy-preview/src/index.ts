@@ -1,12 +1,17 @@
 import { getEnv, getRequiredEnv, log, setOutput } from "@justanarthur/just-github-actions-n-workflows-lib/github"
 import { boolFromEnv, clientFromEnv, deployAndReport, timeoutMsFromEnv, waitAndReport } from "@justanarthur/just-github-actions-n-workflows-lib/dokploy/action"
-import { findComposeByName } from "@justanarthur/just-github-actions-n-workflows-lib/dokploy/client"
-import { mergeEnv } from "@justanarthur/just-github-actions-n-workflows-lib/dokploy/env"
+import { findComposeByName, mergeEnv } from "@justanarthur/just-github-actions-n-workflows-dokploy"
 
 const mode = getRequiredEnv("DOKPLOY_MODE").trim()
 const environmentId = getRequiredEnv("DOKPLOY_ENVIRONMENT_ID")
 const name = getRequiredEnv("DOKPLOY_NAME")
 const client = clientFromEnv()
+
+function fromUpsert(input: string): string {
+  const value = getEnv(`DOKPLOY_${input.toUpperCase()}`)
+  if (!value) throw new Error(`mode wait needs the ${input} input, set it to the ${input} output of upsert`)
+  return value
+}
 
 log.group(`dokploy-preview ${mode} ${name}`)
 
@@ -17,6 +22,9 @@ switch (mode) {
   case "upsert": {
     const composePath = getRequiredEnv("DOKPLOY_COMPOSE_FILE")
     const composeFile = await Bun.file(composePath).text()
+
+    // throws on a bad env before there is a compose to leave behind
+    mergeEnv("", getEnv("DOKPLOY_ENV"))
 
     const compose = existing ?? await client.createCompose({
       name,
@@ -73,12 +81,11 @@ switch (mode) {
     if (!existing) throw new Error(`no compose named ${name} in environment ${environmentId}`)
     setOutput("compose_id", existing.composeId)
     setOutput("app_name", (await client.getCompose(existing.composeId)).appName)
-    await waitAndReport(
-      client,
-      existing.composeId,
-      getEnv("DOKPLOY_PREVIOUS_DEPLOYMENT_ID"),
-      timeoutMsFromEnv("DOKPLOY_TIMEOUT_MINUTES", 30)
-    )
+    const started = {
+      description: fromUpsert("deployment_description"),
+      idsBefore: JSON.parse(fromUpsert("deployment_ids_before")) as string[]
+    }
+    await waitAndReport(client, existing.composeId, started, timeoutMsFromEnv("DOKPLOY_TIMEOUT_MINUTES", 30))
     break
   }
 

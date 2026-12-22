@@ -21,6 +21,7 @@
     "./codecs/*": "./src/codecs/*.ts"
   },
   "dependencies": {
+    "@justanarthur/just-github-actions-n-workflows-dokploy": "workspace:*",
     "fast-xml-parser": "^5.5.9"
   },
   "properties": {

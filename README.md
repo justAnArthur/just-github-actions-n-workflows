@@ -470,6 +470,30 @@ shows which workflows are up to date and which can be updated. resolves `.github
 
 for CI, `status --check` exits 1 unless every installed workflow is exactly what `init` would write at the locked ref and every `uses: justAnArthur/just-github-actions-n-workflows/...@<ref>` in `.github/workflows/*.yml|yaml` (installed or hand-written) is pinned to that ref's resolved sha. a missing or empty lock file fails too, and so does a lock at a branch (`init` defaults to `main`): pin it first with `update --ref <tag|sha>`. it calls the GitHub API, so set `GITHUB_TOKEN` in the job's env to stay inside the rate limit; a failed lookup fails the check.
 
+## Dokploy package
+
+`@justanarthur/just-github-actions-n-workflows-dokploy` is the Dokploy API client (`createDokployClient`, `findComposeByName`, `waitForDeployment`) and the compose env helpers (`parseEnvLines`, `mergeEnv`, `dropEnvKeys`) that the Dokploy actions use. to wait for a deploy, take the ids `listDeployments` gives before it, give `deployCompose` a description unique to it, and pass both to `waitForDeployment`. the client also reads container and deployment logs (`readLogs`, `readDeploymentLogs`), removes a deployment, lists a compose's containers (`listContainers` — Dokploy answers `[]` when its own docker call fails, so an empty list proves nothing) and reads Dokploy's version. errors of requests that carried the env leave out Dokploy's answer. it has no dependencies and runs on Node and Bun. env text is read as Dokploy reads it (dotenv), so quoted values may span lines. `mergeEnv` throws on an update line that is neither blank, a comment nor an assignment dotenv reads, or whose unclosed quote would cut the value; it and `dropEnvKeys` also throw when the result would not read back as intended (a quote left open in the env can swallow other lines); `dropEnvKeys` throws on a key name dotenv could not read. lines already in the env are kept as they are. `readEnvValues(env)` gives each key's value as Dokploy's dotenv reads it (comment and quotes gone, `${{...}}` left as written). `quoteEnvEntry(key, value)` writes one entry for `mergeEnv` whose value reaches the container byte for byte through Dokploy's parsing and compose escaping, and throws, naming the key and never the value, on one that cannot be carried: `${NAME}`, `${{`, a carriage return, a NUL byte, a later line starting `enc:v1:`, or a value no quoting reads back (all three quote characters).
+
+it is published to GitHub Packages:
+
+```ini
+# .npmrc — the token needs read:packages, for a public package too
+@justanarthur:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
+
+```bash
+npm install @justanarthur/just-github-actions-n-workflows-dokploy
+```
+
+```ts
+import { createDokployClient, dropEnvKeys, mergeEnv } from "@justanarthur/just-github-actions-n-workflows-dokploy"
+```
+
+that `.npmrc` line sends the whole `@justanarthur` scope to GitHub Packages, the CLI included.
+
+GitHub creates the package as private on its first publish. until the owner makes it public, or grants a consumer repository read access (package settings → Manage Actions access), installs elsewhere are refused.
+
 ## settings file
 
 create a `.justactions.yml` in your repo root to configure deploy targets and module overrides. the `init` command scaffolds this file automatically. only needed if you use one of the deploy workflows (`deploy-docker-compose.yml`, `deploy.yml`, `deploy-on-release.yml`, `preview.yml`, `preview-cleanup.yml`).
@@ -1267,7 +1291,7 @@ all workflows use the auto-provided `GITHUB_TOKEN` — no PAT required. set `GH_
 │       ├── codecs/               # file format codecs (xml)
 │       ├── git/                  # git utilities (tags, commits, parsing)
 │       │   └── tag-n-push.ts     # annotated tag creation + reading
-│       ├── dokploy/              # Dokploy api client + env merge
+│       ├── dokploy/              # Dokploy helpers for the actions (env inputs, wait + report)
 │       ├── ghcr/                 # container registry utilities (wait, delete)
 │       ├── manifests/            # pluggable manifest system
 │       │   ├── registry.ts       # Manifest + DeployTarget types + adapter registry
@@ -1287,6 +1311,11 @@ all workflows use the auto-provided `GITHUB_TOKEN` — no PAT required. set `GH_
 │           ├── parse-semver.ts   # semver parser + formatter
 │           ├── compare-semver.ts # semver comparison
 │           └── calculate-semver.ts # next version calculator
+│
+├── dokploy/                      # published Dokploy api client + env helpers
+│   └── src/
+│       ├── client.ts             # api client, deployment waiting
+│       └── env.ts                # compose env parse / merge / drop
 │
 ├── actions/                      # composite GitHub Actions
 │   ├── bump-version/             # each has action.yml + src/index.ts
@@ -1352,7 +1381,7 @@ bun test             # run tests
 
 ## releases
 
-this repo releases itself with its own templates: `.github/workflows/` runs `bump-version.yml`, `publish-npm-on-tag.yml` and `release-on-tag.yml`, synced from `workflows/` by the pre-commit hook (the list is in `.github/workflows/sync-from-root-workflows`). tags are `@scope/name@version`, one per package. commit scopes: `cli` bumps the CLI (the only package published to npm), `lib` the lib, `toolkit` / `workflows` the root, and each action's folder name (`bump-version`, `setup-ssh`, …) that action. commits without a scope bump nothing, and a push whose head commit says `[skip bump]` skips the job.
+this repo releases itself with its own templates: `.github/workflows/` runs `bump-version.yml`, `publish-npm-on-tag.yml` and `release-on-tag.yml`, synced from `workflows/` by the pre-commit hook (the list is in `.github/workflows/sync-from-root-workflows`). tags are `@scope/name@version`, one per package. commit scopes: `cli` bumps the CLI (published to npmjs), `dokploy` the Dokploy package (published to GitHub Packages), `lib` the lib, `toolkit` / `workflows` the root, and each action's folder name (`bump-version`, `setup-ssh`, …) that action. commits without a scope bump nothing, and a push whose head commit says `[skip bump]` skips the job.
 
 ## license
 

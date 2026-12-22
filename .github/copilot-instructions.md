@@ -36,6 +36,8 @@ The repo ships three things:
 │   │   ├── ghcr/           # Container registry utilities
 │   │   └── version/        # Semver utilities
 │   │
+├── dokploy/                # Dokploy API client + env helpers, published (@justanarthur/just-github-actions-n-workflows-dokploy)
+│
 ├── actions/                # Composite GitHub Actions (each is a workspace package)
 │   └── <action>/
 │       ├── action.yml      # GitHub Action definition (composite)
@@ -55,11 +57,12 @@ The repo ships three things:
 
 This is a **Bun workspace monorepo**. The root `package.json` defines:
 ```json
-{ "workspaces": ["lib", "actions/*", "cli"] }
+{ "workspaces": ["lib", "dokploy", "actions/*", "cli"] }
 ```
 
 - **root** → `@justanarthur/just-github-actions-n-workflows` (private, workspace root)
 - **`lib/`** → `@justanarthur/just-github-actions-n-workflows-lib` (private, workspace-only)
+- **`dokploy/`** → `@justanarthur/just-github-actions-n-workflows-dokploy` (public, published to GitHub Packages; no dependencies, runs on Node)
 - **`actions/*`** → `@justanarthur/step-*` (private, workspace-only)
 - **`cli/`** → `@justanarthur/just-github-actions-n-workflows-cli` (public, published to npm)
 
@@ -68,10 +71,10 @@ This is a **Bun workspace monorepo**. The root `package.json` defines:
 ### Code style
 - **Runtime**: Bun (not Node.js). Use Bun APIs when available.
 - **Language**: TypeScript, ESM (`"type": "module"` everywhere).
-- **No compilation step**: Actions run directly via `bun run src/index.ts` — no build/bundle needed.
+- **No compilation step** inside the repo: actions run directly via `bun run src/index.ts`. Only `dokploy/` is compiled (`tsc` in its `prepack`, so `bun pm pack` builds it, for consumers outside the repo); in the repo its `bun` export condition points at the source (`customConditions` in `tsconfig.base.json`).
 - **Imports**: Use subpath imports from the lib, e.g. `@justanarthur/just-github-actions-n-workflows-lib/modules`, not deep relative paths or cross-action imports.
 - **Comments**: Minimum. No banner dividers, no docblocks on non-public exports, no file-header summary blocks. The only comments kept are non-obvious "why" notes a senior reader can't derive from the code. Lowercase when kept.
-- **No code duplication**: All shared logic must live in `lib/`. Actions import from lib. Never copy code between actions or import from one action to another.
+- **No code duplication**: All shared logic must live in `lib/`, except the Dokploy client and env helpers in `dokploy/`. Actions import from those. Never copy code between actions or import from one action to another.
 
 ### Shared library (`lib/`)
 - This is the **single source of truth** for all reusable logic.
@@ -105,7 +108,7 @@ This is a **Bun workspace monorepo**. The root `package.json` defines:
 - Every action **must** have: `action.yml`, `package.json`, `tsconfig.json`, `src/index.ts`.
 - `action.yml` uses `runs.using: composite` and runs the TypeScript directly via `bun run`.
 - `package.json` must be `"private": true` and depend on `"@justanarthur/just-github-actions-n-workflows-lib": "workspace:*"`.
-- **Actions must NOT depend on other actions** — all shared logic lives in `lib/`.
+- **Actions must NOT depend on other actions** — all shared logic lives in `lib/` (the Dokploy client and env helpers in `dokploy/`).
 - `tsconfig.json` must extend `../../tsconfig.base.json`.
 - Actions read inputs via environment variables (`process.env`) and write outputs via `setOutput()` from the lib.
 - Actions install dependencies from the workspace root: `bun install --frozen-lockfile --production` with `working-directory: ${{ github.action_path }}/../..`.
@@ -120,7 +123,7 @@ This is a **Bun workspace monorepo**. The root `package.json` defines:
 
 ### CLI (`cli/`)
 - Built with **oclif** (`@oclif/core`) and **@inquirer/prompts**.
-- This is the only public (published to npm) package in the monorepo.
+- Published to npmjs. `dokploy/` (GitHub Packages) is the only other public package in the monorepo.
 - The CLI fetches workflow files dynamically from the GitHub API — it does NOT bundle workflow YAML files.
 - Reads repository URL from `package.json` — no hardcoded repo references.
 
@@ -148,7 +151,7 @@ This is a **Bun workspace monorepo**. The root `package.json` defines:
 ### Testing
 - Tests use Bun's built-in test runner (`bun test`).
 - Test files live alongside source code (e.g. `lib/tests/`) or in action directories.
-- Run all tests: `bun test --recursive actions/ lib/ cli/`
+- Run all tests: `bun test --recursive actions/ lib/ dokploy/ cli/`
 
 ## When creating a new action
 

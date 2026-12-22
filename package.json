@@ -5,12 +5,13 @@
   "type": "module",
   "workspaces": [
     "lib",
+    "dokploy",
     "actions/*",
     "cli"
   ],
   "scripts": {
     "build": "bun run build.ts",
-    "test": "bun test --recursive actions/ lib/ cli/"
+    "test": "bun test --recursive actions/ lib/ dokploy/ cli/"
   },
   "devDependencies": {
     "@types/bun": "latest"

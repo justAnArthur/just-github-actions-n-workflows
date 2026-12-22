@@ -38,11 +38,11 @@ outputs:
     description: "ID of the finished deployment (empty when wait is false)"
     value: ${{ steps.run.outputs.deployment_id }}
   status:
-    description: "Final deployment status: done, error, cancelled, timeout, or queued when wait is false"
+    description: "Final deployment status: done, error, cancelled, timeout, unknown (it could not be read or told apart), or queued when wait is false"
     value: ${{ steps.run.outputs.status }}
-  previous_deployment_id:
-    description: "Latest deployment before this one was triggered; pass it to dokploy-preview mode wait to wait later"
-    value: ${{ steps.run.outputs.previous_deployment_id }}
+  deployment_description:
+    description: "Unique description of the started deployment, as Dokploy lists it (replaced for a git-sourced compose once it finishes)"
+    value: ${{ steps.run.outputs.deployment_description }}
 
 runs:
   using: composite

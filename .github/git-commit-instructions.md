@@ -61,6 +61,7 @@ Choose the scope based on which directory/package you actually modified:
 |------------------------|-----------|
 | `cli/` | `cli` |
 | `lib/` | `lib` |
+| `dokploy/` | `dokploy` |
 | `actions/bump-version/` | `bump-version` |
 | `actions/check-publishable/` | `check-publishable` |
 | `actions/configure-git-user/` | `configure-git-user` |
@@ -91,6 +92,7 @@ Only the following scope values are recognized. Any other value is treated as un
 | `toolkit` or `workflows` | `@justanarthur/just-github-actions-n-workflows` |
 | `cli` | `@justanarthur/just-github-actions-n-workflows-cli` |
 | `lib` | `@justanarthur/just-github-actions-n-workflows-lib` |
+| `dokploy` | `@justanarthur/just-github-actions-n-workflows-dokploy` |
 | `bump-version` | `@justanarthur/step-bump-manifest-versions` |
 | `check-publishable` | `@justanarthur/step-check-publishable` |
 | `configure-git-user` | `@justanarthur/step-configure-git-user` |
