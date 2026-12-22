@@ -106,7 +106,8 @@ export function quoteEnvEntry(key: string, value: string): string {
   if (value.includes("${{")) throw refuse("holds ${{, which dokploy would resolve")
   if (COMPOSE_REFERENCE.test(value)) throw refuse("holds ${NAME}, which compose would expand")
   if (/[\r\0]/.test(value)) throw refuse("holds a carriage return or a NUL byte")
-  // dokploy checks every line of the env for its own encryption prefix; the first one starts with the key
+  // dokploy v0.31.13 refuses to deploy an env with any line starting with its encryption prefix
+  // (v0.30.8 does not look); the first line of an entry starts with the key
   if (value.split("\n").slice(1).some((line) => line.trim().startsWith("enc:v1:"))) {
     throw refuse("has a line starting with enc:v1:, which dokploy would take for an encrypted value")
   }
@@ -121,6 +122,15 @@ export function quoteEnvEntry(key: string, value: string): string {
     if (quote) return `${key}=${quote}${value}${quote}`
   }
   throw refuse("cannot be quoted so that dotenv reads it unchanged")
+}
+
+// each key's value as dotenv 16.4.5, dokploy's reader, gives it: comment and quotes gone.
+// dokploy's ${{...}} references stay as written
+export function readEnvValues(env: string): Map<string, string> {
+  return new Map([...readEnv(env)].map(([key, { value }]) => {
+    const unquoted = value.replace(/^(['"`])([\s\S]*)\1$/gm, "$2")
+    return [key, value.startsWith('"') ? unquoted.replace(/\\n/g, "\n").replace(/\\r/g, "\r") : unquoted]
+  }))
 }
 
 // the compose env also holds secrets set by hand in dokploy, so only the keys in

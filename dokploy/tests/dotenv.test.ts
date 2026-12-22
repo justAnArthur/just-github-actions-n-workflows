@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { parse } from "dotenv"
 
-import { dropEnvKeys, mergeEnv } from "../src/env"
+import { dropEnvKeys, mergeEnv, readEnvValues } from "../src/env"
 
 // dotenv is what dokploy reads an env with, so it decides whether an edit is right
 const table = [
@@ -43,6 +43,12 @@ function attempt(edit: () => string): string | undefined {
 }
 
 describe("against dotenv", () => {
+  test("readEnvValues reads every value as dotenv does", () => {
+    for (const env of cases.flat()) {
+      expect({ env, read: Object.fromEntries(readEnvValues(env)) }).toEqual({ env, read: parse(env) })
+    }
+  })
+
   test("mergeEnv reads as the current env overridden by the updates", () => {
     let merged = 0
     for (const [existing, updates] of cases) {
@@ -66,5 +72,16 @@ describe("against dotenv", () => {
       expect({ existing, keys, read: parse(result) }).toEqual({ existing, keys, read })
     }
     expect(dropped).toBeGreaterThan(10_000)
+  })
+})
+
+describe("readEnvValues", () => {
+  test("reads a key edited by hand without its comment and quotes", () => {
+    expect([...readEnvValues("TOKEN=real # note\r\nexport B='x # y' # z\nC=\"a\\nb\"\nTOKEN_X=")]).toEqual([
+      ["TOKEN", "real"],
+      ["B", "x # y"],
+      ["C", "a\nb"],
+      ["TOKEN_X", ""]
+    ])
   })
 })

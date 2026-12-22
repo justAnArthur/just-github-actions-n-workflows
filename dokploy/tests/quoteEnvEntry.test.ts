@@ -7,7 +7,7 @@ import { parse } from "dotenv"
 
 import { mergeEnv, quoteEnvEntry } from "../src/env"
 
-// what dokploy v0.31.13 writes to a compose's .env: getCreateEnvFileCommand
+// what dokploy v0.30.8 and v0.31.13 write to a compose's .env: getCreateEnvFileCommand
 // (packages/server/src/utils/builders/compose.ts) puts the env between lines of its own, and
 // prepareEnvironmentVariablesForFile (utils/docker/utils.ts) reads it with dotenv and escapes it
 function dokployEnvFile(env: string): string {
