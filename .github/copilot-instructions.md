@@ -74,7 +74,7 @@ This is a **Bun workspace monorepo**. The root `package.json` defines:
 - **No compilation step** inside the repo: actions run directly via `bun run src/index.ts`. Only `dokploy/` is compiled (`tsc` in its `prepack`, so `bun pm pack` builds it, for consumers outside the repo); in the repo its `bun` export condition points at the source (`customConditions` in `tsconfig.base.json`).
 - **Imports**: Use subpath imports from the lib, e.g. `@justanarthur/just-github-actions-n-workflows-lib/modules`, not deep relative paths or cross-action imports.
 - **Comments**: Minimum. No banner dividers, no docblocks on non-public exports, no file-header summary blocks. The only comments kept are non-obvious "why" notes a senior reader can't derive from the code. Lowercase when kept.
-- **No code duplication**: All shared logic must live in `lib/`. Actions import from lib. Never copy code between actions or import from one action to another.
+- **No code duplication**: All shared logic must live in `lib/`, except the Dokploy client and env helpers in `dokploy/`. Actions import from those. Never copy code between actions or import from one action to another.
 
 ### Shared library (`lib/`)
 - This is the **single source of truth** for all reusable logic.
@@ -108,7 +108,7 @@ This is a **Bun workspace monorepo**. The root `package.json` defines:
 - Every action **must** have: `action.yml`, `package.json`, `tsconfig.json`, `src/index.ts`.
 - `action.yml` uses `runs.using: composite` and runs the TypeScript directly via `bun run`.
 - `package.json` must be `"private": true` and depend on `"@justanarthur/just-github-actions-n-workflows-lib": "workspace:*"`.
-- **Actions must NOT depend on other actions** — all shared logic lives in `lib/`.
+- **Actions must NOT depend on other actions** — all shared logic lives in `lib/` (the Dokploy client and env helpers in `dokploy/`).
 - `tsconfig.json` must extend `../../tsconfig.base.json`.
 - Actions read inputs via environment variables (`process.env`) and write outputs via `setOutput()` from the lib.
 - Actions install dependencies from the workspace root: `bun install --frozen-lockfile --production` with `working-directory: ${{ github.action_path }}/../..`.
