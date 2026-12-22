@@ -1,6 +1,6 @@
 {
   "name": "@justanarthur/just-github-actions-n-workflows",
-  "version": "1.7.1-canary.9",
+  "version": "1.7.1-canary.10",
   "private": true,
   "type": "module",
   "workspaces": [

@@ -1,6 +1,6 @@
 {
   "name": "@justanarthur/just-github-actions-n-workflows-dokploy",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "description": "Dokploy API client and compose env helpers",
   "type": "module",
   "exports": {
