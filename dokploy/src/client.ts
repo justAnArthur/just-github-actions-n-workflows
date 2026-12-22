@@ -47,6 +47,8 @@ export interface CreateComposeInput {
 
 export type UpdateComposeInput = { composeId: string } & Partial<{
   env: string
+  // whether dokploy writes the env to a .env beside the compose file
+  createEnvFile: boolean
   composeFile: string
   sourceType: "raw" | (string & {})
   autoDeploy: boolean
@@ -55,13 +57,6 @@ export type UpdateComposeInput = { composeId: string } & Partial<{
   // shell control characters only once the deployment runs
   command: string
 }>
-
-export interface SaveEnvironmentInput {
-  composeId: string
-  env: string
-  // whether dokploy writes the env to a .env beside the compose file
-  createEnvFile?: boolean
-}
 
 export interface ReadLogsInput {
   composeId: string
@@ -122,11 +117,10 @@ export function createDokployClient(baseUrl: string, apiKey: string, fetchImpl: 
       call<unknown>("POST", "compose.delete", { composeId, deleteVolumes }),
     listDeployments: (composeId: string) =>
       call<DokployDeployment[]>("GET", "deployment.allByCompose", { composeId }),
-    saveEnvironment: (input: SaveEnvironmentInput) =>
-      call<true>("POST", "compose.saveEnvironment", input),
     // timestamped lines of one container of the compose; dokploy cuts a very large answer without saying so
     readLogs: (input: ReadLogsInput) =>
       call<string>("GET", "compose.readLogs", input),
+    // dokploy answers "" for a log that is missing or unreadable, too
     readDeploymentLogs: (deploymentId: string, tail?: number) =>
       call<string>("GET", "deployment.readLogs", { deploymentId, tail }),
     removeDeployment: (deploymentId: string) =>

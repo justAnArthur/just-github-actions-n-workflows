@@ -263,7 +263,7 @@ describe("endpoints", () => {
   })
 
   test.each<[string, (client: DokployClient) => Promise<unknown>, string, unknown]>([
-    ["saveEnvironment", (c) => c.saveEnvironment({ composeId: "c1", env: "A=1", createEnvFile: true }), "/api/compose.saveEnvironment", { composeId: "c1", env: "A=1", createEnvFile: true }],
+    ["updateCompose with an env file", (c) => c.updateCompose({ composeId: "c1", env: "A=1", createEnvFile: true }), "/api/compose.update", { composeId: "c1", env: "A=1", createEnvFile: true }],
     ["removeDeployment", (c) => c.removeDeployment("d1"), "/api/deployment.removeDeployment", { deploymentId: "d1" }],
     ["updateCompose with a command", (c) => c.updateCompose({ composeId: "c1", command: "compose up -d" }), "/api/compose.update", { composeId: "c1", command: "compose up -d" }]
   ])("%s is a POST", async (_, run, path, body) => {
@@ -277,11 +277,9 @@ describe("endpoints", () => {
 
   test("an error of a request that carried the env holds no part of the answer", async () => {
     const client = answering(400, "echo A=s3cr3t")
-    for (const run of [() => client.saveEnvironment({ composeId: "c1", env: "A=s3cr3t" }), () => client.updateCompose({ composeId: "c1", env: "A=s3cr3t" })]) {
-      const error = await run().catch((e) => e)
-      expect(error.message).toMatch(/^dokploy POST \/api\/compose\.\w+ failed with HTTP 400/)
-      expect(error.message).not.toContain("s3cr3t")
-    }
+    const error = await client.updateCompose({ composeId: "c1", env: "A=s3cr3t" }).catch((e) => e)
+    expect(error.message).toStartWith("dokploy POST /api/compose.update failed with HTTP 400")
+    expect(error.message).not.toContain("s3cr3t")
   })
 
   test("an answer that is not JSON throws without quoting it", async () => {
