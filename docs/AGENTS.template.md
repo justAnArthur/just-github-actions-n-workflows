@@ -198,7 +198,7 @@ Re-dispatch is the right tool when a tag annotation is missing or the workflow e
 
 | Secret | Used by |
 |--------|---------|
-| `NPM_TOKEN` | `publish-npm-on-tag.yml`, for any registry except `npm.pkg.github.com` (which uses `GITHUB_TOKEN`): an npm granular access token with read and write on the packages and "Bypass two-factor authentication" checked (without it CI can't publish); optional in `publish-docker-on-tag.yml` (BuildKit secret via `.justactions.yml` `docker.secrets`, never a build arg) |
+| `NPM_TOKEN` | `publish-npm-on-tag.yml`, for any registry except `npm.pkg.github.com` (which uses `GITHUB_TOKEN`): an npm granular access token with read and write on the packages and "Bypass two-factor authentication" checked (without it CI can't publish). Its install step never sees this secret: there `$NPM_TOKEN` is the job's own token, for a scope at `npm.pkg.github.com` only; optional in `publish-docker-on-tag.yml` (BuildKit secret via `.justactions.yml` `docker.secrets`, never a build arg) |
 | `CARGO_REGISTRY_TOKEN` | `publish-crates-on-tag.yml`: crates.io token with publish-new and publish-update; the account needs a verified email |
 | `SWIFT_MIRROR_DEPLOY_KEY` or `SWIFT_MIRROR_TOKEN` | `bump-version.yml` when a release group member is a submodule; `publish-swift-mirror-on-tag.yml`, with the repository variables `SWIFT_MIRROR_REPO` (owner/name), `SWIFT_MIRROR_VISIBILITY` (`private` default, or `public`) and optionally `SWIFT_MIRROR_BRANCH` |
 | `VERCEL_DEPLOY_HOOK_URL` | `deploy-vercel-on-tag.yml` |
