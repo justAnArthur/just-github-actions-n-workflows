@@ -367,6 +367,11 @@ describe("endpoints", () => {
     expect(error.message).not.toContain("s3cr3t")
   })
 
+  test("compose.one's command is read with the rest of the compose", async () => {
+    const client = answering(200, '{"composeId":"c1","command":"compose -p x up -d"}')
+    expect((await client.getCompose("c1")).command).toBe("compose -p x up -d")
+  })
+
   test("an answer that is not JSON throws without quoting it", async () => {
     const error = await answering(200, '{"env":"A=s3cr3t').getCompose("c1").catch((e) => e)
     expect(error.message).toBe("dokploy GET /api/compose.one answered HTTP 200 with a body that is not JSON")

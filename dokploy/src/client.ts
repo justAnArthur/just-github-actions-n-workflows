@@ -6,6 +6,8 @@ export interface DokployCompose {
   appName: string
   env?: string | null
   composeFile?: string | null
+  // what a deploy runs, after `docker`
+  command?: string
   sourceType?: string
   serverId?: string | null
 }
