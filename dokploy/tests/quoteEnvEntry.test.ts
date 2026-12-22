@@ -28,7 +28,7 @@ const awkward = [
   "\\", "a\\", "a\\\\", "C:\\dir\\file", "\\$", "\\${", "a\\nb", "a\\rb", "\\t", '\\"', "\\'",
   '"', "'", "`", '"quoted"', "'quoted'", "`quoted`", "a'b", "a\"b'c", "a`b\"c", "a'b`c",
   "a\nb", "\nleading and trailing\n", "a\n\nB=2\n# c", 'line\n"quoted line"\nline', "-----BEGIN KEY-----\nab+/=\n-----END KEY-----\n",
-  '{"json":"va\\"lue","n":"a\\nb"}'
+  '{"json":"va\\"lue","n":"a\\nb"}', "enc:v1:first line", "a\nb enc:v1:"
 ]
 
 const atoms = ["a", "n", " ", '"', "'", "`", "\\", "$", "{", "}", "#", "=", ":", "-", "\n", "\t", "é", "${", "\\n", "A"]
@@ -95,6 +95,7 @@ describe("quoteEnvEntry", () => {
     ["a dokploy reference", "s3cr3t${{", "holds ${{, which dokploy would resolve"],
     ["a carriage return", "s3cr3t\r\n", "holds a carriage return or a NUL byte"],
     ["a NUL byte", "s3cr3t\0", "holds a carriage return or a NUL byte"],
+    ["a line dokploy takes for an encrypted value", "s3cr3t\n  enc:v1:abc", "has a line starting with enc:v1:, which dokploy would take for an encrypted value"],
     ["all three quotes", "s3cr3t'\"`", "cannot be quoted so that dotenv reads it unchanged"],
     ["both other quotes beside a literal \\n", "s3cr3t'`\\n", "cannot be quoted so that dotenv reads it unchanged"],
     ["a trailing backslash and a #", "s3cr3t #\\", "cannot be quoted so that dotenv reads it unchanged"],

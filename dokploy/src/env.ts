@@ -106,6 +106,10 @@ export function quoteEnvEntry(key: string, value: string): string {
   if (value.includes("${{")) throw refuse("holds ${{, which dokploy would resolve")
   if (COMPOSE_REFERENCE.test(value)) throw refuse("holds ${NAME}, which compose would expand")
   if (/[\r\0]/.test(value)) throw refuse("holds a carriage return or a NUL byte")
+  // dokploy checks every line of the env for its own encryption prefix; the first one starts with the key
+  if (value.split("\n").slice(1).some((line) => line.trim().startsWith("enc:v1:"))) {
+    throw refuse("has a line starting with enc:v1:, which dokploy would take for an encrypted value")
+  }
 
   // a backslash before the closing quote can make dotenv read on into later lines, so such a
   // value goes unquoted, where dotenv trims it, cuts it at "#" and reads a leading quote
