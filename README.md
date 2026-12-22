@@ -30,7 +30,7 @@ if you're an LLM helping a user adopt this toolkit, read this section first. it 
   - `deploy-on-release.yml` — on a release tag, deploys to every target whose `channel` (`stable` / `canary`) matches the tag, once the image is on ghcr.io
   - `preview.yml` — builds a pull request and deploys it as its own Dokploy compose at `pr-<n>.<your domain>`
   - `preview-cleanup.yml` — removes that preview and its images when the pull request closes
-- **27 composite actions** in `actions/` (each is `action.yml` + `src/index.ts`; see [available actions](#available-actions) for the full list)
+- **28 composite actions** in `actions/` (each is `action.yml` + `src/index.ts`; see [available actions](#available-actions) for the full list)
 - **a CLI** in `cli/` with `init` / `update` / `status` commands. it scaffolds workflows into a target repo, tracks them in a lockfile, and also writes `.github/AGENTS.md` so the downstream repo's own AI agents learn the conventions.
 
 ### three ways to adopt
@@ -75,7 +75,7 @@ the workflows are immutable after install — local edits are overwritten by `up
 | need | where to put it |
 |------|-----------------|
 | publish to a specific npm registry (e.g. `npm.pkg.github.com`, a private registry), or its access | `publishConfig.registry` and `publishConfig.access` in the package's `package.json`. `npm.pkg.github.com` authenticates with `GITHUB_TOKEN`, any other registry with the `NPM_TOKEN` secret. `--access` is `publishConfig.access`, else `public` on npmjs and left to the registry's default elsewhere. the dist-tag is the release tag's channel (`latest`, or the prerelease id), not `publishConfig.tag` |
-| pre-publish steps (build, generate assets, etc.) | the `Build` step in `publish-npm-on-tag.yml` runs `bun run build` when the package has a `build` script, and fails the run if it fails — add a `build` script to `package.json`, no workflow edit needed. bun's version is the root `package.json`'s `packageManager`; without it bun falls back to the latest version |
+| pre-publish steps (build, generate assets, etc.) | `publish-npm-on-tag.yml` runs `bun run build` in the package's transitive `workspace:` dependencies that have a `build` script, dependencies first, then in the package itself; a failing build fails the run and names the package — add a `build` script to `package.json`, no workflow edit needed. bun's version is the root `package.json`'s `packageManager`; without it bun falls back to the latest version |
 | bump logic / tag format | `properties` in the package's `package.json` (`gitCommitScopeRelatedNames`, `deployTargets`, `dockerfilePath`, `vercelProjectId`) |
 | which vercel projects a tag deploys to, per channel (`beta`, `stable`, …) | `vercel.targets` in `.justactions.yml` |
 | deploy config (ssh target, compose profiles, Dokploy compose, release channel, previews) | `.justactions.yml` at the repo root |
@@ -1143,6 +1143,7 @@ each action is a composite GitHub Action in `actions/` with its own `action.yml`
 | `actions/publish-crates`         | publish a crate to crates.io after its workspace path dependencies | `dir`, `dry_run`                  |
 | `actions/prepare-docker-meta`    | prepare docker image metadata from a git tag      | `tag_name`, `dockerfile`, `context`                           |
 | `actions/render-docker-build`    | fill a package's `docker` settings into build-args / secrets lines | `config`, `vars`, `secrets`              |
+| `actions/resolve-build-order`    | list a package and its workspace dependencies to build, dependencies first | `dir`        |
 | `actions/resolve-deploy-config`  | resolve a deploy target, a channel's targets, or a PR preview from `.justactions.yml` | `environment` / `channel` / `preview_pr` |
 | `actions/resolve-image-tags`     | resolve docker image tags from git tags           | `repo_url`, `components`, `gh_token`                          |
 | `actions/resolve-package-dir`    | resolve module directory from git tag             | `tag_name`                                                    |

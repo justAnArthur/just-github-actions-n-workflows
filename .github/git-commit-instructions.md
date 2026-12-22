@@ -70,6 +70,7 @@ Choose the scope based on which directory/package you actually modified:
 | `actions/fetch-tags/` | `fetch-tags` |
 | `actions/generate-release-notes/` | `generate-release-notes` |
 | `actions/get-dockerfile-path/` | `get-dockerfile-path` |
+| `actions/resolve-build-order/` | `resolve-build-order` |
 | `actions/resolve-deploy-config/` | `resolve-deploy-config` |
 | `actions/resolve-image-tags/` | `resolve-image-tags` |
 | `actions/resolve-package-dir/` | `resolve-package-dir` |
@@ -101,6 +102,7 @@ Only the following scope values are recognized. Any other value is treated as un
 | `fetch-tags` | `@justanarthur/step-fetch-tags` |
 | `generate-release-notes` | `@justanarthur/step-generate-release-notes` |
 | `get-dockerfile-path` | `@justanarthur/step-get-dockerfile-path` |
+| `resolve-build-order` | `@justanarthur/step-resolve-build-order` |
 | `resolve-deploy-config` | `@justanarthur/step-resolve-deploy-config` |
 | `resolve-image-tags` | `@justanarthur/step-resolve-image-tags` |
 | `resolve-package-dir` | `@justanarthur/step-resolve-package-dir` |

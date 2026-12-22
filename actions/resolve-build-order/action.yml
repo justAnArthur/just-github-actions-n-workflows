@@ -1,0 +1,34 @@
+name: Resolve Build Order
+description: >
+  Lists what has to be built to publish a workspace package: its transitive
+  workspace dependencies that have a `build` script, dependencies first, then the
+  package itself when it has one. Reads manifests only, so it needs no install;
+  run it before pin-workspace-versions rewrites the `workspace:` specs.
+
+inputs:
+  dir:
+    description: "Path to the package directory"
+    required: true
+
+outputs:
+  builds:
+    description: "One '<package name> <directory>' line per package to build, in build order; empty when there is nothing to build"
+    value: ${{ steps.run.outputs.builds }}
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Bun
+      uses: oven-sh/setup-bun@v2
+
+    - name: Install dependencies
+      shell: bash
+      run: bun install --frozen-lockfile --production
+      working-directory: ${{ github.action_path }}/../..
+
+    - name: Run resolve-build-order
+      id: run
+      shell: bash
+      env:
+        PKG_DIR: ${{ inputs.dir }}
+      run: bun run ${{ github.action_path }}/src/index.ts

@@ -1,0 +1,15 @@
+{
+  "name": "@justanarthur/step-resolve-build-order",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*"
+  },
+  "scripts": {
+    "test": "bun test"
+  },
+  "properties": {
+    "gitCommitScopeRelatedNames": "resolve-build-order"
+  }
+}

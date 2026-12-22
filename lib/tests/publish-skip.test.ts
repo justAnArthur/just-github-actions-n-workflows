@@ -117,15 +117,21 @@ describe("publish workflows decide the skip before fetching", () => {
     expect(provenance.run).toMatch(/NPMJS.*!= "true".*enabled=false.*exit 0/s)
   })
 
-  test("npm builds with bun run build only when there is a build script, and a failing build fails the run", () => {
+  // what gets built, and in what order, is resolve-build-order's to test
+  test("npm builds what resolve-build-order lists with bun run build, and a failing build fails the run", () => {
     const steps: any[] = load("publish-npm-on-tag.yml").jobs["publish-npm"].steps
     const bun = steps.find((s) => s.uses?.startsWith("oven-sh/setup-bun@"))
     expect(bun.with["bun-version-file"]).toBe("package.json")
     expect(steps.indexOf(bun)).toBeLessThan(steps.findIndex((s) => s.name === "Install dependencies"))
-    // the toolkit's pin action runs on its own bun, so the repo's bun is set up after it
-    expect(steps.findIndex((s) => uses(s, "pin-workspace-versions"))).toBeLessThan(steps.indexOf(bun))
+    // the toolkit's actions run on their own bun, so the repo's bun is set up after them;
+    // the order is read before the pin action rewrites the workspace: specs
+    const order = steps.findIndex((s) => uses(s, "resolve-build-order"))
+    const pin = steps.findIndex((s) => uses(s, "pin-workspace-versions"))
+    expect(order).toBeGreaterThan(-1)
+    expect(order).toBeLessThan(pin)
+    expect(pin).toBeLessThan(steps.indexOf(bun))
     const build = npmStep((s: any) => s.name?.startsWith("Build"))
-    expect(build.run).toContain("scripts?.build")
+    expect(build.env.BUILDS).toBe("${{ steps.build_order.outputs.builds }}")
     expect(build.run).toContain("bun run build")
     expect(build.run).not.toMatch(/2>\/dev\/null|\|\| echo|--silent/)
   })
