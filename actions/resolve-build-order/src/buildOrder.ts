@@ -24,7 +24,7 @@ export function buildOrder(packages: WorkspacePackage[], target: WorkspacePackag
     })
 
   // a devDependency that depends back is taken to be there for tests, not for the build:
-  // building it first is impossible anyway
+  // building it first may be impossible
   const needed = new Map<WorkspacePackage, WorkspacePackage[]>()
   const neededBy = (from: WorkspacePackage) => {
     const known = needed.get(from)

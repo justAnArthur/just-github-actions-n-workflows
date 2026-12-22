@@ -40,7 +40,7 @@ try {
 
 let rewrites: string[]
 try {
-  // only a manifest with something to pin needs the siblings, and so a bun.lock
+  // only a manifest with a `workspace:` spec needs the siblings, and so a bun.lock
   const pinnable = npm.listDependencies!(JSON.stringify(pkg)).some((d) => d.range.startsWith("workspace:"))
   const siblings = pinnable ? await findWorkspacePackages(root, dir) : []
   rewrites = pinWorkspaceDeps(pkg, indexWorkspace(siblings.map((p) => p.pkg)))
