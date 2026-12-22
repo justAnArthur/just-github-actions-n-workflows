@@ -56,6 +56,13 @@
 #               write on the packages (or their scope) and "bypass two-factor
 #               authentication" enabled. a token without it (or an account that
 #               requires 2FA for writes without a bypass) can't publish from CI.
+#
+# a private dependency from npm.pkg.github.com: point its scope there in bunfig.toml with
+# `token = "$NPM_TOKEN"` and give this repository Read under the package's "Manage Actions
+# access". the install step gets the job's own token under that name, never the secret.
+# map $NPM_TOKEN to npm.pkg.github.com only: a bunfig.toml or .npmrc that maps it to
+# another registry sends that registry the job's token, and can't install its private
+# packages with it.
 # ---
 
 name: publish-npm-on-tag
@@ -206,8 +213,11 @@ jobs:
         with:
           node-version: 24
 
+      # the job's token, for a bunfig scope at npm.pkg.github.com (see the header)
       - name: Install dependencies
         if: steps.go.outputs.publish == 'true'
+        env:
+          NPM_TOKEN: ${{ github.token }}
         run: bun install --frozen-lockfile
 
       # a package without a build script has nothing to build; one with a script that

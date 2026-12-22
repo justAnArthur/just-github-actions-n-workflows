@@ -137,6 +137,10 @@ describe("publish workflows decide the skip before fetching", () => {
     expect(load("publish-npm-on-tag.yml").jobs["resolve-meta"].outputs.publish_docker).toBe("${{ steps.meta.outputs.publish_docker }}")
   })
 
+  test("the install reads private packages with the job's token, not the publish secret", () => {
+    expect(npmStep("Install dependencies").env).toEqual({ NPM_TOKEN: "${{ github.token }}" })
+  })
+
   test(".github/workflows keeps the same publish-npm-on-tag.yml", () => {
     const copy = readFileSync(join(WORKFLOWS, "../.github/workflows/publish-npm-on-tag.yml"), "utf-8")
     expect(copy).toBe(readFileSync(join(WORKFLOWS, "publish-npm-on-tag.yml"), "utf-8"))
