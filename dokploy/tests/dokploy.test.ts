@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { createDokployClient, type DokployDeployment, waitForDeployment } from "../src/client"
+import { createDokployClient, type DokployClient, type DokployDeployment, waitForDeployment } from "../src/client"
 import { dropEnvKeys, mergeEnv, parseEnvLines } from "../src/env"
 
 describe("mergeEnv", () => {
@@ -234,5 +234,59 @@ describe("createDokployClient", () => {
     expect(error.message).toStartWith("dokploy GET /api/deployment.allByCompose failed with HTTP 401: xxx")
     expect(error.message.length).toBeLessThan(700)
     expect(error.message).not.toContain("super-secret")
+  })
+})
+
+function recordingClient(answer: unknown = {}) {
+  const requests: { method: string; path: string; body?: unknown }[] = []
+  const fakeFetch = (async (url: string, init: RequestInit) => {
+    const { pathname, search } = new URL(url)
+    requests.push({ method: init.method!, path: pathname + search, body: init.body && JSON.parse(init.body as string) })
+    return new Response(JSON.stringify(answer))
+  }) as unknown as typeof fetch
+  return { requests, client: createDokployClient("https://dokploy.test", "key", fakeFetch) }
+}
+
+describe("endpoints", () => {
+  test.each<[string, (client: DokployClient) => Promise<unknown>, string]>([
+    ["readLogs", (c) => c.readLogs({ composeId: "c1", containerId: "ab12", tail: 50, since: "5m" }), "/api/compose.readLogs?composeId=c1&containerId=ab12&tail=50&since=5m"],
+    ["readLogs without tail and since", (c) => c.readLogs({ composeId: "c1", containerId: "ab12" }), "/api/compose.readLogs?composeId=c1&containerId=ab12"],
+    ["readDeploymentLogs", (c) => c.readDeploymentLogs("d1", 10000), "/api/deployment.readLogs?deploymentId=d1&tail=10000"],
+    ["readDeploymentLogs without tail", (c) => c.readDeploymentLogs("d1"), "/api/deployment.readLogs?deploymentId=d1"],
+    ["listContainers", (c) => c.listContainers("app-x1"), "/api/docker.getContainersByAppNameMatch?appName=app-x1&appType=docker-compose"],
+    ["listContainers on a server", (c) => c.listContainers("app-x1", "s1"), "/api/docker.getContainersByAppNameMatch?appName=app-x1&appType=docker-compose&serverId=s1"],
+    ["version", (c) => c.version(), "/api/settings.getDokployVersion"]
+  ])("%s is a GET", async (_, run, path) => {
+    const { client, requests } = recordingClient("answer")
+    expect(await run(client)).toBe("answer" as never)
+    expect(requests).toEqual([{ method: "GET", path, body: undefined }])
+  })
+
+  test.each<[string, (client: DokployClient) => Promise<unknown>, string, unknown]>([
+    ["saveEnvironment", (c) => c.saveEnvironment({ composeId: "c1", env: "A=1", createEnvFile: true }), "/api/compose.saveEnvironment", { composeId: "c1", env: "A=1", createEnvFile: true }],
+    ["removeDeployment", (c) => c.removeDeployment("d1"), "/api/deployment.removeDeployment", { deploymentId: "d1" }],
+    ["updateCompose with a command", (c) => c.updateCompose({ composeId: "c1", command: "compose up -d" }), "/api/compose.update", { composeId: "c1", command: "compose up -d" }]
+  ])("%s is a POST", async (_, run, path, body) => {
+    const { client, requests } = recordingClient(true)
+    await run(client)
+    expect(requests).toEqual([{ method: "POST", path, body }])
+  })
+
+  const answering = (status: number, body: string) =>
+    createDokployClient("https://dokploy.test", "key", (async () => new Response(body, { status })) as unknown as typeof fetch)
+
+  test("an error of a request that carried the env holds no part of the answer", async () => {
+    const client = answering(400, "echo A=s3cr3t")
+    for (const run of [() => client.saveEnvironment({ composeId: "c1", env: "A=s3cr3t" }), () => client.updateCompose({ composeId: "c1", env: "A=s3cr3t" })]) {
+      const error = await run().catch((e) => e)
+      expect(error.message).toMatch(/^dokploy POST \/api\/compose\.\w+ failed with HTTP 400/)
+      expect(error.message).not.toContain("s3cr3t")
+    }
+  })
+
+  test("an answer that is not JSON throws without quoting it", async () => {
+    const error = await answering(200, '{"env":"A=s3cr3t').getCompose("c1").catch((e) => e)
+    expect(error.message).toBe("dokploy GET /api/compose.one answered HTTP 200 with a body that is not JSON")
+    expect(error.cause).toBeUndefined()
   })
 })

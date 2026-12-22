@@ -29,6 +29,14 @@ export interface DokployDeployment {
   description?: string | null
 }
 
+export interface DokployContainer {
+  containerId: string
+  name: string
+  state: string
+  // docker's status text, health included
+  status: string
+}
+
 export interface CreateComposeInput {
   name: string
   appName: string
@@ -43,7 +51,26 @@ export type UpdateComposeInput = { composeId: string } & Partial<{
   sourceType: "raw" | (string & {})
   autoDeploy: boolean
   description: string
+  // replaces everything after `docker` when deploying, "" restores dokploy's own; dokploy refuses
+  // shell control characters only once the deployment runs
+  command: string
 }>
+
+export interface SaveEnvironmentInput {
+  composeId: string
+  env: string
+  // whether dokploy writes the env to a .env beside the compose file
+  createEnvFile?: boolean
+}
+
+export interface ReadLogsInput {
+  composeId: string
+  containerId: string
+  // 1 to 10000 lines, dokploy's default is 100
+  tail?: number
+  // "all" or a number with s, m, h or d
+  since?: string
+}
 
 export type DokployClient = ReturnType<typeof createDokployClient>
 
@@ -52,13 +79,14 @@ const BODY_LIMIT = 500
 export function createDokployClient(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch) {
   const root = baseUrl.replace(/\/+$/, "")
 
-  async function call<T>(method: "GET" | "POST", procedure: string, params: Record<string, unknown>): Promise<T> {
+  async function call<T>(method: "GET" | "POST", procedure: string, params: object = {}): Promise<T> {
     const path = `/api/${procedure}`
     let url = root + path
     const init: RequestInit = { method, headers: { "x-api-key": apiKey, "content-type": "application/json" } }
 
     if (method === "GET") {
-      url += `?${new URLSearchParams(params as Record<string, string>)}`
+      const given = Object.entries(params).filter(([, value]) => value !== undefined)
+      if (given.length) url += `?${new URLSearchParams(given.map(([key, value]) => [key, String(value)]))}`
     } else {
       init.body = JSON.stringify(params)
     }
@@ -66,10 +94,17 @@ export function createDokployClient(baseUrl: string, apiKey: string, fetchImpl: 
     const response = await fetchImpl(url, init)
     const text = await response.text()
     if (!response.ok) {
-      const body = text.length > BODY_LIMIT ? `${text.slice(0, BODY_LIMIT)}…` : text
+      const body = "env" in params ? "(answer withheld, the request carried the env)"
+        : text.length > BODY_LIMIT ? `${text.slice(0, BODY_LIMIT)}…` : text
       throw new Error(`dokploy ${method} ${path} failed with HTTP ${response.status}: ${body}`)
     }
-    return (text ? JSON.parse(text) : undefined) as T
+    if (!text) return undefined as T
+    try {
+      return JSON.parse(text) as T
+    } catch {
+      // a parse error quotes its input, and answers hold the env
+      throw new Error(`dokploy ${method} ${path} answered HTTP ${response.status} with a body that is not JSON`)
+    }
   }
 
   return {
@@ -86,7 +121,22 @@ export function createDokployClient(baseUrl: string, apiKey: string, fetchImpl: 
     deleteCompose: (composeId: string, deleteVolumes: boolean) =>
       call<unknown>("POST", "compose.delete", { composeId, deleteVolumes }),
     listDeployments: (composeId: string) =>
-      call<DokployDeployment[]>("GET", "deployment.allByCompose", { composeId })
+      call<DokployDeployment[]>("GET", "deployment.allByCompose", { composeId }),
+    saveEnvironment: (input: SaveEnvironmentInput) =>
+      call<true>("POST", "compose.saveEnvironment", input),
+    // timestamped lines of one container of the compose; dokploy cuts a very large answer without saying so
+    readLogs: (input: ReadLogsInput) =>
+      call<string>("GET", "compose.readLogs", input),
+    readDeploymentLogs: (deploymentId: string, tail?: number) =>
+      call<string>("GET", "deployment.readLogs", { deploymentId, tail }),
+    removeDeployment: (deploymentId: string) =>
+      call<unknown>("POST", "deployment.removeDeployment", { deploymentId }),
+    // the containers of the compose project `appName`. dokploy answers [] when its own docker call
+    // fails, so an empty list does not prove there are none: the caller decides what it means
+    listContainers: (appName: string, serverId?: string) =>
+      call<DokployContainer[]>("GET", "docker.getContainersByAppNameMatch", { appName, appType: "docker-compose", serverId }),
+    version: () =>
+      call<string>("GET", "settings.getDokployVersion")
   }
 }
 
