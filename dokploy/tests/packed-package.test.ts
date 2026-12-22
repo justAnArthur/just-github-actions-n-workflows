@@ -13,15 +13,15 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }))
 const run = (cwd: string, command: string, ...args: string[]) => execFileSync(command, args, { cwd, encoding: "utf-8" })
 
 const script = `
-import { createDokployClient, dropEnvKeys, mergeEnv, triggerDeployment, waitForDeployment } from "${name}"
+import { createDokployClient, dropEnvKeys, mergeEnv, waitForDeployment } from "${name}"
 
 let polls = 0
 const client = createDokployClient("https://dokploy.test", "key", async (url) =>
   new Response(url.includes("deployment.all")
-    ? JSON.stringify(polls++ < 2 ? [] : [{ deploymentId: "d1", status: "done", createdAt: "2026-01-01T00:00:00Z" }])
+    ? JSON.stringify(polls++ < 1 ? [] : [{ deploymentId: "d1", status: "done", description: "r1", createdAt: "2026-01-01T00:00:00Z" }])
     : ""))
-const previous = await triggerDeployment(client, "c1")
-const { deploymentId } = await waitForDeployment(client, "c1", previous, { timeoutMs: 1000, intervalMs: 1 })
+await client.deployCompose("c1", "title", "r1")
+const { deploymentId } = await waitForDeployment(client, "c1", "r1", { timeoutMs: 1000, intervalMs: 1 })
 console.log(JSON.stringify({ deploymentId, env: dropEnvKeys(mergeEnv("A=1", "B=2"), ["A"]) }))
 `
 

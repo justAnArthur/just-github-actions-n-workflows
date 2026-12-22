@@ -342,7 +342,7 @@ jobs:
           api_key: ${{ secrets.DOKPLOY_API_KEY }}
           environment_id: ${{ needs.prepare.outputs.environment_id }}
           name: ${{ needs.prepare.outputs.name }}
-          previous_deployment_id: ${{ steps.upsert.outputs.previous_deployment_id }}
+          deployment_description: ${{ steps.upsert.outputs.deployment_description }}
           timeout_minutes: "30"
 
       - name: Wait for the preview to answer

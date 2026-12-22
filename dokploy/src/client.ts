@@ -26,6 +26,7 @@ export interface DokployDeployment {
   status: DeploymentStatus
   createdAt: string
   title?: string | null
+  description?: string | null
 }
 
 export interface CreateComposeInput {
@@ -98,49 +99,39 @@ export async function findComposeByName(
   return environment.compose.find((compose) => compose.name === name)
 }
 
-export function latestDeployment(deployments: DokployDeployment[]): DokployDeployment | undefined {
-  return deployments.reduce<DokployDeployment | undefined>(
-    (latest, d) => (!latest || Date.parse(d.createdAt) > Date.parse(latest.createdAt) ? d : latest),
-    undefined
-  )
-}
-
 export interface WaitOptions {
   timeoutMs: number
   intervalMs?: number
 }
 
+// `description` is the one given to deployCompose, unique to that deploy.
 // the failed deployment rides along as `cause` so callers can still report its id and status
 export async function waitForDeployment(
   client: Pick<DokployClient, "listDeployments">,
   composeId: string,
-  previousId: string | undefined,
+  description: string,
   { timeoutMs, intervalMs = 5_000 }: WaitOptions
 ): Promise<DokployDeployment> {
   const deadline = Date.now() + timeoutMs
+  let deploymentId: string | undefined
 
   while (true) {
-    const latest = latestDeployment(await client.listDeployments(composeId))
-    const fresh = latest && latest.deploymentId !== previousId ? latest : undefined
-    if (fresh?.status === "done") return fresh
-    if (fresh?.status === "error" || fresh?.status === "cancelled") {
-      throw new Error(`dokploy deployment ${fresh.deploymentId} of compose ${composeId} ended with status "${fresh.status}"`, { cause: fresh })
+    const deployments = await client.listDeployments(composeId)
+    // dokploy rewrites the description of a git-sourced compose's deployment when it finishes,
+    // so it is followed by id once seen
+    const found = deployments.find((d) => deploymentId ? d.deploymentId === deploymentId : d.description === description)
+    deploymentId ??= found?.deploymentId
+    if (found?.status === "done") return found
+    if (found?.status === "error" || found?.status === "cancelled") {
+      throw new Error(`dokploy deployment ${found.deploymentId} of compose ${composeId} ended with status "${found.status}"`, { cause: found })
     }
 
-    if (Date.now() + intervalMs > deadline) {
-      const state = fresh ? `deployment ${fresh.deploymentId} still "${fresh.status}"` : "no new deployment started"
-      throw new Error(`timed out after ${Math.round(timeoutMs / 1000)}s waiting for compose ${composeId}: ${state}`, { cause: fresh })
+    // until it is seen, poll often enough to catch it before that rewrite
+    const pause = deploymentId ? intervalMs : Math.min(intervalMs, 1_000)
+    if (Date.now() + pause > deadline) {
+      const state = found ? `deployment ${found.deploymentId} still "${found.status}"` : `no deployment described "${description}" listed`
+      throw new Error(`timed out after ${Math.round(timeoutMs / 1000)}s waiting for compose ${composeId}: ${state}`, { cause: found })
     }
-    await sleep(intervalMs)
+    await sleep(pause)
   }
-}
-
-export async function triggerDeployment(
-  client: Pick<DokployClient, "listDeployments" | "deployCompose">,
-  composeId: string,
-  title?: string
-): Promise<string> {
-  const previousId = latestDeployment(await client.listDeployments(composeId))?.deploymentId ?? ""
-  await client.deployCompose(composeId, title || undefined)
-  return previousId
 }

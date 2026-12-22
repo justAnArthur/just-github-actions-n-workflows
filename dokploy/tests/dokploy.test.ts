@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { createDokployClient, type DokployDeployment, latestDeployment, waitForDeployment } from "../src/client"
+import { createDokployClient, type DokployDeployment, waitForDeployment } from "../src/client"
 import { dropEnvKeys, mergeEnv, parseEnvLines } from "../src/env"
 
 describe("mergeEnv", () => {
@@ -152,8 +152,8 @@ describe("dropEnvKeys", () => {
   })
 })
 
-function deployment(id: string, status: string, minute: number): DokployDeployment {
-  return { deploymentId: id, status, createdAt: new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString() }
+function deployment(id: string, status: string, description: string): DokployDeployment {
+  return { deploymentId: id, status, description, createdAt: "2026-01-01T00:00:00Z" }
 }
 
 function stubClient(...polls: DokployDeployment[][]) {
@@ -167,46 +167,44 @@ function stubClient(...polls: DokployDeployment[][]) {
 const fast = { timeoutMs: 200, intervalMs: 5 }
 
 describe("waitForDeployment", () => {
-  test("returns the new deployment once it is done", async () => {
-    const old = deployment("old", "done", 0)
+  const other = deployment("other", "done", "theirs")
+
+  test("returns the deployment with its description once it is done, whatever else finishes", async () => {
     const client = stubClient(
-      [old],
-      [old, deployment("new", "running", 1)],
-      [deployment("new", "done", 1), old]
+      [other],
+      [other, deployment("mine", "running", "ours")],
+      [deployment("later", "done", "theirs"), deployment("mine", "done", "ours"), other]
     )
-    const result = await waitForDeployment(client, "c1", "old", fast)
-    expect(result.deploymentId).toBe("new")
+    expect((await waitForDeployment(client, "c1", "ours", fast)).deploymentId).toBe("mine")
     expect(client.calls()).toBe(3)
   })
 
-  test("ignores the previous deployment even when it is done", async () => {
-    const client = stubClient([deployment("old", "done", 0)])
-    await expect(waitForDeployment(client, "c1", "old", { timeoutMs: 30, intervalMs: 5 })).rejects.toThrow(/no new deployment started/)
+  // dokploy rewrites the description of a git-sourced compose's deployment when it finishes
+  test("follows the deployment by id once it was seen", async () => {
+    const client = stubClient([deployment("mine", "running", "ours")], [deployment("mine", "done", "Commit: abc")])
+    expect((await waitForDeployment(client, "c1", "ours", fast)).deploymentId).toBe("mine")
   })
 
-  test("throws with the failed deployment as cause", async () => {
-    const failed = deployment("new", "error", 1)
-    const client = stubClient([deployment("old", "done", 0), failed])
-    const error = await waitForDeployment(client, "c1", "old", fast).catch((e) => e)
-    expect(error.message).toMatch(/new.*"error"/)
+  test("looks for a deployment not yet listed at least once a second", async () => {
+    const client = stubClient([], [deployment("mine", "done", "ours")])
+    expect((await waitForDeployment(client, "c1", "ours", { timeoutMs: 1500, intervalMs: 60_000 })).deploymentId).toBe("mine")
+  })
+
+  test("times out when only other deployments are listed", async () => {
+    const client = stubClient([other])
+    await expect(waitForDeployment(client, "c1", "ours", { timeoutMs: 30, intervalMs: 5 })).rejects.toThrow(/no deployment described "ours"/)
+  })
+
+  test.each(["error", "cancelled"])("throws with the deployment as cause when it ends %s", async (status) => {
+    const failed = deployment("mine", status, "ours")
+    const error = await waitForDeployment(stubClient([other, failed]), "c1", "ours", fast).catch((e) => e)
+    expect(error.message).toContain(`deployment mine of compose c1 ended with status "${status}"`)
     expect(error.cause).toEqual(failed)
   })
 
-  test("times out while the new deployment keeps running", async () => {
-    const client = stubClient([deployment("old", "done", 0), deployment("new", "running", 1)])
-    await expect(waitForDeployment(client, "c1", "old", { timeoutMs: 30, intervalMs: 5 })).rejects.toThrow(/timed out.*still "running"/)
-  })
-
-  test("accepts any deployment when there was none before", async () => {
-    const client = stubClient([], [deployment("first", "done", 0)])
-    expect((await waitForDeployment(client, "c1", "", fast)).deploymentId).toBe("first")
-  })
-})
-
-describe("latestDeployment", () => {
-  test("picks the newest by createdAt regardless of order", () => {
-    expect(latestDeployment([deployment("a", "done", 1), deployment("b", "done", 3), deployment("c", "done", 2)])?.deploymentId).toBe("b")
-    expect(latestDeployment([])).toBeUndefined()
+  test("times out while the deployment keeps running", async () => {
+    const client = stubClient([deployment("mine", "running", "ours")])
+    await expect(waitForDeployment(client, "c1", "ours", { timeoutMs: 30, intervalMs: 5 })).rejects.toThrow(/timed out.*still "running"/)
   })
 })
 

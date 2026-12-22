@@ -78,7 +78,7 @@ switch (mode) {
     await waitAndReport(
       client,
       existing.composeId,
-      getEnv("DOKPLOY_PREVIOUS_DEPLOYMENT_ID"),
+      getRequiredEnv("DOKPLOY_DEPLOYMENT_DESCRIPTION"),
       timeoutMsFromEnv("DOKPLOY_TIMEOUT_MINUTES", 30)
     )
     break
