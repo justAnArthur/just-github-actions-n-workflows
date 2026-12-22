@@ -74,10 +74,10 @@ const BODY_LIMIT = 500
 export function createDokployClient(baseUrl: string, apiKey: string, fetchImpl: typeof fetch = fetch) {
   const root = baseUrl.replace(/\/+$/, "")
 
-  async function call<T>(method: "GET" | "POST", procedure: string, params: object = {}): Promise<T> {
+  async function call<T>(method: "GET" | "POST", procedure: string, params: object = {}, signal?: AbortSignal): Promise<T> {
     const path = `/api/${procedure}`
     let url = root + path
-    const init: RequestInit = { method, headers: { "x-api-key": apiKey, "content-type": "application/json" } }
+    const init: RequestInit = { method, headers: { "x-api-key": apiKey, "content-type": "application/json" }, signal }
 
     if (method === "GET") {
       const given = Object.entries(params).filter(([, value]) => value !== undefined)
@@ -115,8 +115,8 @@ export function createDokployClient(baseUrl: string, apiKey: string, fetchImpl: 
       call<unknown>("POST", "compose.deploy", { composeId, title, description }),
     deleteCompose: (composeId: string, deleteVolumes: boolean) =>
       call<unknown>("POST", "compose.delete", { composeId, deleteVolumes }),
-    listDeployments: (composeId: string) =>
-      call<DokployDeployment[]>("GET", "deployment.allByCompose", { composeId }),
+    listDeployments: (composeId: string, signal?: AbortSignal) =>
+      call<DokployDeployment[]>("GET", "deployment.allByCompose", { composeId }, signal),
     // timestamped lines of one container of the compose; dokploy cuts a very large answer without saying so
     readLogs: (input: ReadLogsInput) =>
       call<string>("GET", "compose.readLogs", input),
@@ -167,11 +167,23 @@ export async function waitForDeployment(
   const deadline = Date.now() + timeoutMs
   const before = new Set(idsBefore)
   let deploymentId: string | undefined
+  let found: DokployDeployment | undefined
+  let endedBefore = ""
+
+  const timedOut = () => {
+    const state = !deploymentId ? `no deployment described "${description}" started`
+      : found ? `deployment ${deploymentId} still "${found.status}"`
+      : `deployment ${deploymentId} is no longer listed`
+    return new DeploymentTimeoutError(`timed out after ${Math.round(timeoutMs / 1000)}s waiting for compose ${composeId}: ${state}`, { cause: found })
+  }
 
   while (true) {
-    const deployments = await client.listDeployments(composeId)
+    const signal = AbortSignal.timeout(Math.max(0, Math.ceil(deadline - Date.now())))
+    const deployments = await client.listDeployments(composeId, signal).catch((error) => {
+      throw signal.aborted ? timedOut() : error
+    })
     // followed by id once seen, as dokploy may rewrite its description
-    const found = deployments.find((d) => deploymentId ? d.deploymentId === deploymentId : d.description === description)
+    found = deployments.find((d) => deploymentId ? d.deploymentId === deploymentId : d.description === description)
     deploymentId ??= found?.deploymentId
     if (found?.status === "done") return found
     if (found?.status === "error" || found?.status === "cancelled") {
@@ -182,21 +194,18 @@ export async function waitForDeployment(
       // dokploy writes "Commit: <hash>" over the description of a git-sourced deployment when it
       // finishes, so one of these may be ours; any other description shows it is not
       const rewritten = deployments.filter((d) => !before.has(d.deploymentId) && d.status !== "running" && d.description?.startsWith("Commit: "))
-      if (rewritten.length) {
-        const ended = rewritten.map((d) => `${d.deploymentId} (${d.status})`).join(", ")
+      const ended = rewritten.map((d) => `${d.deploymentId} (${d.status})`).join(", ")
+      // one poll can fall between somebody else's deployment ending and ours being listed
+      if (ended && ended === endedBefore) {
         throw new Error(`compose ${composeId} lists no deployment described "${description}", but new ones ended: ${ended}. ` +
           "dokploy replaces the description of git-sourced deployments, so ours can't be told from somebody else's")
       }
+      endedBefore = ended
     }
 
     // until it is seen, poll often enough to catch it before that rewrite
     const pause = deploymentId ? intervalMs : Math.min(intervalMs, 1_000)
-    if (Date.now() + pause > deadline) {
-      const state = !deploymentId ? `no deployment described "${description}" started`
-        : found ? `deployment ${deploymentId} still "${found.status}"`
-        : `deployment ${deploymentId} is no longer listed`
-      throw new DeploymentTimeoutError(`timed out after ${Math.round(timeoutMs / 1000)}s waiting for compose ${composeId}: ${state}`, { cause: found })
-    }
+    if (Date.now() + pause > deadline) throw timedOut()
     await sleep(pause)
   }
 }

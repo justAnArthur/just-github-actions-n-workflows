@@ -208,7 +208,7 @@ describe("waitForDeployment", () => {
   })
 
   // a git-sourced deployment that fails at once is rewritten before it is ever seen
-  test("stops at once when new rewritten deployments ended and ours was never seen", async () => {
+  test("stops early when two polls in a row list new rewritten deployments and not ours", async () => {
     const client = stubClient([old], [rewritten("n2", "error"), rewritten("n1", "done"), old])
     const error = await failureOf(client, { timeoutMs: 60_000, intervalMs: 5 })
     expect(error.message).toBe(
@@ -217,7 +217,39 @@ describe("waitForDeployment", () => {
     )
     expect(error).not.toBeInstanceOf(DeploymentTimeoutError)
     expect(error.cause).toBeUndefined()
-    expect(client.calls()).toBe(2)
+    expect(client.calls()).toBe(3)
+  })
+
+  test("still finds ours when it is listed one poll after somebody else's ended", async () => {
+    const client = stubClient(
+      [rewritten("theirs", "done"), old],
+      [deployment("mine", "running", "ours"), rewritten("theirs", "done"), old],
+      [deployment("mine", "done", "ours"), rewritten("theirs", "done"), old]
+    )
+    expect((await waitForDeployment(client, "c1", ours, fast)).deploymentId).toBe("mine")
+  })
+
+  test("asks again while the ended deployments keep changing", async () => {
+    const client = stubClient([rewritten("n1", "done"), old], [rewritten("n2", "done"), rewritten("n1", "done"), old])
+    expect((await failureOf(client)).message).toContain("n2 (done), n1 (done)")
+    expect(client.calls()).toBe(3)
+  })
+
+  // a connection that only ends when its request is aborted
+  const hanging = (signal?: AbortSignal) =>
+    new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason)))
+
+  test.each<[string, DokployDeployment[][], string]>([
+    ["before ours is seen", [], 'no deployment described "ours" started'],
+    ["after ours is seen", [[deployment("mine", "running", "ours")]], 'deployment mine still "running"']
+  ])("gives up on a request that hangs %s when the time is over", async (_, answers, state) => {
+    let call = 0
+    const client = {
+      listDeployments: (_: string, signal?: AbortSignal) => call < answers.length ? Promise.resolve(answers[call++]) : hanging(signal)
+    }
+    const error = await waitForDeployment(client, "c1", ours, { timeoutMs: 50, intervalMs: 5 }).catch((e) => e)
+    expect(error).toBeInstanceOf(DeploymentTimeoutError)
+    expect(error.message).toBe(`timed out after 0s waiting for compose c1: ${state}`)
   })
 
   test.each<[string, DokployDeployment[]]>([
@@ -290,6 +322,17 @@ function recordingClient(answer: unknown = {}) {
 }
 
 describe("endpoints", () => {
+  test("listDeployments hands the signal to fetch", async () => {
+    let given: AbortSignal | null | undefined
+    const client = createDokployClient("https://dokploy.test", "key", (async (_: string, init: RequestInit) => {
+      given = init.signal
+      return new Response("[]")
+    }) as unknown as typeof fetch)
+    const { signal } = new AbortController()
+    await client.listDeployments("c1", signal)
+    expect(given).toBe(signal)
+  })
+
   test.each<[string, (client: DokployClient) => Promise<unknown>, string]>([
     ["readLogs", (c) => c.readLogs({ composeId: "c1", containerId: "ab12", tail: 50, since: "5m" }), "/api/compose.readLogs?composeId=c1&containerId=ab12&tail=50&since=5m"],
     ["readLogs without tail and since", (c) => c.readLogs({ composeId: "c1", containerId: "ab12" }), "/api/compose.readLogs?composeId=c1&containerId=ab12"],
