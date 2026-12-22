@@ -23,12 +23,18 @@
 #
 # the package is built with `bun run build` when its package.json has a `build` script.
 # before it, its transitive workspace dependencies that have a `build` script are built the
-# same way, dependencies first: every `workspace:` entry of any dependency field, naming a
-# member of the root `workspaces`. a sibling declared by version is not built. a
-# devDependency that itself depends on the package is not built for it; a cycle through the
-# other fields fails the run, naming the packages. a failing build fails the run and names
-# the package. bun's version is the `packageManager` field of the
-# root package.json; without one bun falls back to the latest version.
+# same way, dependencies first: every `workspace:` entry of any dependency field. a sibling
+# declared by version is not built. a devDependency that depends back on the package is not
+# built for it (the log says so); a cycle through the other fields fails the run, naming the
+# packages.
+#
+# which packages are workspace members is read from the committed bun.lock (the nearest one
+# that lists the package), so a package with a `workspace:` dependency needs one; a binary
+# bun.lockb is not read. the install below checks only the root's lock: a nested workspace
+# root's lock is taken as committed.
+#
+# a failing build fails the run and names the package. bun's version is the `packageManager`
+# field of the root package.json; without one bun falls back to the latest version.
 #
 # the GitHub release is created here unless the tag also deploys a docker image: then
 # publish-docker-on-tag.yml owns it.

@@ -2,7 +2,7 @@ name: Resolve Build Order
 description: >
   Lists what has to be built to publish a workspace package: its transitive
   `workspace:` dependencies that have a `build` script, dependencies first, then the
-  package itself when it has one. Reads manifests only, so it needs no install;
+  package itself when it has one. Reads bun.lock and manifests only, so it needs no install;
   run it before pin-workspace-versions rewrites the `workspace:` specs.
 
 inputs:

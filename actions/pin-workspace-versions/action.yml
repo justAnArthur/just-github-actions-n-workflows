@@ -1,8 +1,8 @@
 name: Pin Workspace Versions
 description: >
   Rewrites a package's `workspace:` protocol dependencies to the concrete
-  versions of the sibling workspace packages, reading each sibling's current
-  manifest version. Run this right before publishing so the published manifest
+  versions of the sibling workspace packages (the members the committed bun.lock
+  lists), reading each sibling's current manifest version. Run this right before publishing so the published manifest
   references resolvable registry versions instead of relying on the lockfile's
   (possibly stale) workspace:* substitution.
 

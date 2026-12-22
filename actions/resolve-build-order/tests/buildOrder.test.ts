@@ -51,7 +51,7 @@ describe("buildOrder", () => {
     expect(() => names([pkg("top", on("a")), pkg("a"), pkg("a")])).toThrow("more than one")
   })
 
-  test("a devDependency that depends on the package is not built for it", () => {
+  test("a devDependency that depends back on the package is not built for it, and is logged", () => {
     const core = pkg("core", dev("test-util"))
     const testUtil = pkg("test-util", on("core"))
     expect(names([core, testUtil])).toEqual(["core"])
@@ -59,6 +59,10 @@ describe("buildOrder", () => {
     // through another package, and between two devDependencies
     expect(names([pkg("a", dev("b")), pkg("b", on("s")), pkg("s", on("a"), false)])).toEqual(["a"])
     expect(names([pkg("a", dev("b")), pkg("b", dev("a"))])).toEqual(["a"])
+
+    const logged: string[] = []
+    buildOrder([core, testUtil], core, (message) => logged.push(message))
+    expect(logged).toEqual(["not building test-util for core: it is a devDependency that depends back on core"])
   })
 
   test("a devDependency that is also a dependency still counts as a cycle", () => {
@@ -67,8 +71,13 @@ describe("buildOrder", () => {
 
   test("a cycle between two built packages throws, naming them", () => {
     expect(() => names([pkg("a", on("b")), pkg("b", { peerDependencies: specs("a") })])).toThrow("b and a depend on each other")
-    // through packages that are not built, and not on the path the walk took
+    // through packages that are not built
     expect(() => names([pkg("t", on("s")), pkg("s", on("a", "b"), false), pkg("a", on("s")), pkg("b", on("s"))])).toThrow("depend on each other")
+  })
+
+  test("a cycle elsewhere doesn't hide the order between built packages", () => {
+    // a needs b through s; b needs nothing
+    expect(names([pkg("t", on("s")), pkg("s", on("a", "b"), false), pkg("a", on("s")), pkg("b")])).toEqual(["b", "a", "t"])
   })
 
   test("a cycle with one built package has an order", () => {
@@ -95,6 +104,7 @@ describe("publish-npm-on-tag builds", () => {
       const script = build ?? [...needs.map((n) => `test -f ../${n}/dist`), `echo ${name} >> ../../log`, "touch dist"].join(" && ")
       writeFileSync(join(root, "packages", name, "package.json"), JSON.stringify({ name, ...(script && { scripts: { build: script } }), ...on(...deps) }))
     }
+    expect(Bun.spawnSync(["bun", "install"], { cwd: root }).exitCode).toBe(0)
   }
 
   function publishBuild(target: string) {
@@ -132,6 +142,13 @@ describe("publish-npm-on-tag builds", () => {
     expect(result.exitCode).toBe(1)
     expect(result.stdout.toString()).toContain("::error::the build of bad (packages/bad) failed")
     expect(result.stdout.toString()).not.toContain("build mid")
+  })
+
+  test("a package without workspace: dependencies needs no bun.lock", () => {
+    fixture({ top: {} })
+    rmSync(join(root, "bun.lock"), { force: true })
+    expect(publishBuild("top").exitCode).toBe(0)
+    expect(log()).toEqual(["top"])
   })
 
   test("nothing with a build script builds nothing", () => {
