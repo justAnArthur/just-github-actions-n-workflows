@@ -95,6 +95,30 @@ function assertReadable(updates: string): void {
   }
 }
 
+// what dokploy leaves for compose to expand, from its prepareEnvironmentVariablesForFile
+const COMPOSE_REFERENCE = /\$\{[A-Za-z_][A-Za-z0-9_]*(?::?[-+?][^{}]*)?\}/
+
+// a KEY=VALUE entry whose value dokploy's dotenv and compose escaping carry byte for byte,
+// for mergeEnv; throws on one they would change, naming the key and never the value
+export function quoteEnvEntry(key: string, value: string): string {
+  if (!KEY_NAME.test(key)) throw new Error("env key to quote is not a name dotenv reads")
+  const refuse = (reason: string) => new Error(`env value of ${key} ${reason}`)
+  if (value.includes("${{")) throw refuse("holds ${{, which dokploy would resolve")
+  if (COMPOSE_REFERENCE.test(value)) throw refuse("holds ${NAME}, which compose would expand")
+  if (/[\r\0]/.test(value)) throw refuse("holds a carriage return or a NUL byte")
+
+  // a backslash before the closing quote can make dotenv read on into later lines, so such a
+  // value goes unquoted, where dotenv trims it, cuts it at "#" and reads a leading quote
+  if (value.endsWith("\\")) {
+    if (value === value.trim() && !/^['"`]|[#\n]/.test(value)) return `${key}=${value}`
+  } else {
+    // between double quotes dotenv turns a written \n or \r into the character
+    const quote = ["'", "`", '"'].find((q) => !value.includes(q) && !(q === '"' && /\\[nr]/.test(value)))
+    if (quote) return `${key}=${quote}${value}${quote}`
+  }
+  throw refuse("cannot be quoted so that dotenv reads it unchanged")
+}
+
 // the compose env also holds secrets set by hand in dokploy, so only the keys in
 // `updates` are touched and everything else is kept; CRLF line endings become LF
 export function mergeEnv(existing: string, updates: string): string {
