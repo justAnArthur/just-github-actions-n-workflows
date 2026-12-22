@@ -21,9 +21,20 @@
 # registry is skipped with a log line, so a rerun is safe. dry_run (workflow_dispatch)
 # packs and checks the package, publishes nothing and creates no release.
 #
-# the package is built with `bun run build` when its package.json has a `build` script,
-# and a failing build fails the run. bun's version is the `packageManager` field of the
-# root package.json; without one bun falls back to the latest version.
+# the package is built with `bun run build` when its package.json has a `build` script.
+# before it, its transitive workspace dependencies that have a `build` script are built the
+# same way, dependencies first: every `workspace:` entry of any dependency field. a sibling
+# declared by version is not built. a devDependency that depends back on the package is not
+# built for it (the log says so); a cycle through the other fields fails the run, naming the
+# packages.
+#
+# which packages are workspace members is read from the committed bun.lock (the nearest one
+# that lists the package), so a package with a `workspace:` dependency needs one; a binary
+# bun.lockb is not read. the install below checks only the root's lock: a nested workspace
+# root's lock is taken as committed.
+#
+# a failing build fails the run and names the package. bun's version is the `packageManager`
+# field of the root package.json; without one bun falls back to the latest version.
 #
 # the GitHub release is created here unless the tag also deploys a docker image: then
 # publish-docker-on-tag.yml owns it.
@@ -190,8 +201,16 @@ jobs:
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # the toolkit's own bun runs this; the repo's pinned bun is set up after it, so it is
-      # the one on PATH for install, build and pack
+      # the toolkit's own bun runs these two; the repo's pinned bun is set up after them, so
+      # it is the one on PATH for install, build and pack. the order is read before the pin
+      # step rewrites the `workspace:` specs
+      - name: Resolve build order
+        if: steps.go.outputs.publish == 'true'
+        id: build_order
+        uses: justAnArthur/just-github-actions-n-workflows/actions/resolve-build-order@main
+        with:
+          dir: ${{ steps.pkg.outputs.dir }}
+
       - name: Pin workspace dependency versions
         if: steps.go.outputs.publish == 'true'
         uses: justAnArthur/just-github-actions-n-workflows/actions/pin-workspace-versions@main
@@ -220,17 +239,22 @@ jobs:
           NPM_TOKEN: ${{ github.token }}
         run: bun install --frozen-lockfile
 
-      # a package without a build script has nothing to build; one with a script that
-      # fails stops the run
-      - name: Build (if build script exists)
+      # a package without a build script has nothing to build; a failing one stops the run.
+      # bun gets no stdin, or it would eat the rest of the list
+      - name: Build the package and its workspace dependencies
         if: steps.go.outputs.publish == 'true'
-        working-directory: ${{ steps.pkg.outputs.dir }}
+        env:
+          BUILDS: ${{ steps.build_order.outputs.builds }}
         run: |
-          if bun -e 'process.exit(require("./package.json").scripts?.build ? 0 : 1)'; then
-            bun run build
-          else
-            echo "no build script, nothing to build"
-          fi
+          while read -r name dir; do
+            if [[ -z "$name" ]]; then echo "no build script, nothing to build"; continue; fi
+            echo "::group::build $name ($dir)"
+            if ! (cd "$dir" && bun run build < /dev/null); then
+              echo "::error::the build of $name ($dir) failed"
+              exit 1
+            fi
+            echo "::endgroup::"
+          done <<< "$BUILDS"
 
       # the package's own publishConfig picks the registry and the access
       - name: Resolve registry

@@ -1,8 +1,8 @@
 name: Pin Workspace Versions
 description: >
   Rewrites a package's `workspace:` protocol dependencies to the concrete
-  versions of the sibling workspace packages, reading each sibling's current
-  manifest version. Run this right before publishing so the published manifest
+  versions of the sibling workspace packages (the members the committed bun.lock
+  lists), reading each sibling's current manifest version. Run this right before publishing so the published manifest
   references resolvable registry versions instead of relying on the lockfile's
   (possibly stale) workspace:* substitution.
 
@@ -16,6 +16,9 @@ runs:
   steps:
     - name: Setup Bun
       uses: oven-sh/setup-bun@v2
+      with:
+        # without one, setup-bun takes the calling repo's pin, which may lack Bun.JSONC (1.3.6)
+        bun-version: 1.4.5
 
     - name: Install dependencies
       shell: bash

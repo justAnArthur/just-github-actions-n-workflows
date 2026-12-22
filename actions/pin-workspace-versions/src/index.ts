@@ -18,7 +18,8 @@
 
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { findManifests } from "@justanarthur/just-github-actions-n-workflows-lib/manifests"
+import npm from "@justanarthur/just-github-actions-n-workflows-lib/manifests/adapters/npm"
+import { findWorkspacePackages } from "@justanarthur/just-github-actions-n-workflows-lib/manifests/workspace-packages"
 import { indexWorkspace, pinWorkspaceDeps } from "./pinWorkspaceDeps"
 import { getEnv, getRequiredEnv, log } from "@justanarthur/just-github-actions-n-workflows-lib/github"
 
@@ -27,10 +28,6 @@ log.group("pin-workspace-versions")
 const dir = getRequiredEnv("PKG_DIR")
 const root = getEnv("GITHUB_WORKSPACE", process.cwd())
 const pkgPath = join(dir, "package.json")
-
-const manifests = await findManifests(root)
-const index = indexWorkspace(manifests)
-log.info(`discovered ${index.versions.size} versioned workspace package(s)`)
 
 let pkg: any
 try {
@@ -43,7 +40,10 @@ try {
 
 let rewrites: string[]
 try {
-  rewrites = pinWorkspaceDeps(pkg, index)
+  // only a manifest with a `workspace:` spec needs the siblings, and so a bun.lock
+  const pinnable = npm.listDependencies!(JSON.stringify(pkg)).some((d) => d.range.startsWith("workspace:"))
+  const siblings = pinnable ? await findWorkspacePackages(root, dir) : []
+  rewrites = pinWorkspaceDeps(pkg, indexWorkspace(siblings.map((p) => p.pkg)))
 } catch (err) {
   log.error(err instanceof Error ? err.message : String(err))
   log.groupEnd()

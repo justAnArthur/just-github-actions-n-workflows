@@ -136,6 +136,13 @@
         "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*",
       },
     },
+    "actions/resolve-build-order": {
+      "name": "@justanarthur/step-resolve-build-order",
+      "version": "0.0.0",
+      "dependencies": {
+        "@justanarthur/just-github-actions-n-workflows-lib": "workspace:*",
+      },
+    },
     "actions/resolve-deploy-config": {
       "name": "@justanarthur/step-resolve-deploy-config",
       "version": "1.2.0",
@@ -303,6 +310,8 @@
     "@justanarthur/step-publish-crates": ["@justanarthur/step-publish-crates@workspace:actions/publish-crates"],
 
     "@justanarthur/step-render-docker-build": ["@justanarthur/step-render-docker-build@workspace:actions/render-docker-build"],
+
+    "@justanarthur/step-resolve-build-order": ["@justanarthur/step-resolve-build-order@workspace:actions/resolve-build-order"],
 
     "@justanarthur/step-resolve-deploy-config": ["@justanarthur/step-resolve-deploy-config@workspace:actions/resolve-deploy-config"],
 

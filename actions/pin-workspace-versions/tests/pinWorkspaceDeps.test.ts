@@ -106,8 +106,10 @@ describe("indexWorkspace", () => {
   })
 })
 
-test("the action's setup-bun is plain: the toolkit's install doesn't run on the consumer's bun", () => {
-  const action = Bun.YAML.parse(readFileSync(join(import.meta.dir, "../action.yml"), "utf-8")) as any
+// without a version setup-bun reads the consumer's package.json
+test.each(["pin-workspace-versions", "resolve-build-order"])("%s runs on its own bun, not the consumer's", (name) => {
+  const action = Bun.YAML.parse(readFileSync(join(import.meta.dir, "../..", name, "action.yml"), "utf-8")) as any
   const bun = action.runs.steps.find((s: any) => s.uses?.startsWith("oven-sh/setup-bun@"))
-  expect(bun.with).toBeUndefined()
+  expect(Object.keys(bun.with)).toEqual(["bun-version"])
+  expect(Bun.semver.satisfies(bun.with["bun-version"], ">=1.3.6")).toBe(true)
 })
