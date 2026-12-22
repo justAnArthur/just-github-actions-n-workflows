@@ -2,14 +2,21 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { buildOrder, type WorkspacePackage } from "../src/buildOrder"
+import type { WorkspacePackage } from "@justanarthur/just-github-actions-n-workflows-lib/manifests/workspace-packages"
+import { buildOrder } from "../src/buildOrder"
 
-const pkg = (name: string, manifest: Omit<WorkspacePackage["manifest"], "name"> = {}, build = true): WorkspacePackage =>
-  ({ dir: name, manifest: { name, ...(build && { scripts: { build: "x" } }), ...manifest } })
+type Manifest = Partial<Record<"dependencies" | "devDependencies" | "peerDependencies" | "optionalDependencies", Record<string, string>>>
 
-const on = (...names: string[]) => ({ dependencies: Object.fromEntries(names.map((n) => [n, "workspace:*"])) })
+const pkg = (name: string, manifest: Manifest = {}, build = true): WorkspacePackage => {
+  const json = { name, ...(build && { scripts: { build: "x" } }), ...manifest }
+  return { dir: name, content: JSON.stringify(json), pkg: json }
+}
 
-const names = (packages: WorkspacePackage[], target = packages[0]!) => buildOrder(packages, target).map((p) => p.manifest.name)
+const specs = (...names: string[]) => Object.fromEntries(names.map((n) => [n, "workspace:*"]))
+const on = (...names: string[]) => ({ dependencies: specs(...names) })
+const dev = (...names: string[]) => ({ devDependencies: specs(...names) })
+
+const names = (packages: WorkspacePackage[], target = packages[0]!) => buildOrder(packages, target).map((p) => p.pkg.name)
 
 describe("buildOrder", () => {
   test("a chain builds from the far end", () => {
@@ -44,8 +51,22 @@ describe("buildOrder", () => {
     expect(() => names([pkg("top", on("a")), pkg("a"), pkg("a")])).toThrow("more than one")
   })
 
-  test("a cycle between two built packages throws", () => {
-    expect(() => names([pkg("a", on("b")), pkg("b", on("a"))])).toThrow("depend on each other")
+  test("a devDependency that depends on the package is not built for it", () => {
+    const core = pkg("core", dev("test-util"))
+    const testUtil = pkg("test-util", on("core"))
+    expect(names([core, testUtil])).toEqual(["core"])
+    expect(names([core, testUtil], testUtil)).toEqual(["core", "test-util"])
+    // through another package, and between two devDependencies
+    expect(names([pkg("a", dev("b")), pkg("b", on("s")), pkg("s", on("a"), false)])).toEqual(["a"])
+    expect(names([pkg("a", dev("b")), pkg("b", dev("a"))])).toEqual(["a"])
+  })
+
+  test("a devDependency that is also a dependency still counts as a cycle", () => {
+    expect(() => names([pkg("a", { ...on("b"), ...dev("b") }), pkg("b", on("a"))])).toThrow("depend on each other")
+  })
+
+  test("a cycle between two built packages throws, naming them", () => {
+    expect(() => names([pkg("a", on("b")), pkg("b", { peerDependencies: specs("a") })])).toThrow("b and a depend on each other")
     // through packages that are not built, and not on the path the walk took
     expect(() => names([pkg("t", on("s")), pkg("s", on("a", "b"), false), pkg("a", on("s")), pkg("b", on("s"))])).toThrow("depend on each other")
   })

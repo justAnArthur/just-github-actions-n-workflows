@@ -20,6 +20,8 @@ export type ManifestDependency = {
   name: string;
   /** the version range as written: "^1.2.0", "workspace:^1.2.0", cargo "0.1" */
   range: string;
+  /** declared as a development dependency (npm only) */
+  dev?: boolean;
 }
 
 export type ManifestAdapter = {

@@ -104,7 +104,7 @@ describe("adapters rewrite dependency ranges", () => {
   test("npm: every dependency field, nothing else", () => {
     const pkg = JSON.stringify({ name: "a", version: "1.0.0", dependencies: { b: "^0.1.0", c: "^1.0.0" }, devDependencies: { b: "^0.1.0" } }, null, 2) + "\n"
     expect(npm.listDependencies!(pkg)).toEqual([
-      { name: "b", range: "^0.1.0" }, { name: "c", range: "^1.0.0" }, { name: "b", range: "^0.1.0" }
+      { name: "b", range: "^0.1.0" }, { name: "c", range: "^1.0.0" }, { name: "b", range: "^0.1.0", dev: true }
     ])
     const out = JSON.parse(npm.setDependencyRange!(pkg, "b", "^0.2.0"))
     expect(out.dependencies).toEqual({ b: "^0.2.0", c: "^1.0.0" })

@@ -22,9 +22,12 @@
 # packs and checks the package, publishes nothing and creates no release.
 #
 # the package is built with `bun run build` when its package.json has a `build` script.
-# before it, its transitive workspace dependencies (every `workspace:` entry of any
-# dependency field) that have a `build` script are built the same way, dependencies first.
-# a failing build fails the run and names the package. bun's version is the `packageManager` field of the
+# before it, its transitive workspace dependencies that have a `build` script are built the
+# same way, dependencies first: every `workspace:` entry of any dependency field, naming a
+# member of the root `workspaces`. a sibling declared by version is not built. a
+# devDependency that itself depends on the package is not built for it; a cycle through the
+# other fields fails the run, naming the packages. a failing build fails the run and names
+# the package. bun's version is the `packageManager` field of the
 # root package.json; without one bun falls back to the latest version.
 #
 # the GitHub release is created here unless the tag also deploys a docker image: then

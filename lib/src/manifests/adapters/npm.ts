@@ -49,7 +49,7 @@ const npmAdapter: ManifestAdapter = {
     return DEPENDENCY_FIELDS.flatMap((field) =>
       Object.entries<unknown>(pkg[field] ?? {})
         .filter((entry): entry is [string, string] => typeof entry[1] === "string")
-        .map(([name, range]) => ({ name, range })))
+        .map(([name, range]) => ({ name, range, ...(field === "devDependencies" && { dev: true }) })))
   },
 
   setDependencyRange(fileContent: string, name: string, range: string): string {

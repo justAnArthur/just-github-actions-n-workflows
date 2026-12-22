@@ -1,3 +1,5 @@
+import { dependencyOrder } from "./dependency-order"
+
 // what `cargo metadata --format-version 1 --no-deps` says about a workspace's crates
 export type CargoMetadata = {
   packages: {
@@ -19,25 +21,15 @@ export function cratePublishOrder(metadata: CargoMetadata, target: string): Crat
   const byName = new Map(metadata.packages.map((p) => [p.name, p]))
   if (!byName.has(target)) throw new Error(`crate ${target} is not in this cargo workspace`)
 
-  const order: CratePublish[] = []
-  const state = new Map<string, "visiting" | "done">()
+  const pathDependencies = (name: string) =>
+    byName.get(name)!.dependencies.filter((d) => d.path && d.kind !== "dev" && byName.has(d.name)).map((d) => d.name)
 
-  const visit = (name: string, chain: string[]) => {
-    if (state.get(name) === "done") return
-    if (state.get(name) === "visiting") throw new Error(`path dependency cycle: ${[...chain, name].join(" -> ")}`)
-    state.set(name, "visiting")
-    const pkg = byName.get(name)!
-    for (const dep of pkg.dependencies) {
-      if (!dep.path || dep.kind === "dev" || !byName.has(dep.name)) continue
-      visit(dep.name, [...chain, name])
-    }
-    state.set(name, "done")
-    const publishable = pkg.publish === null || pkg.publish.includes("crates-io")
-    order.push({ name, version: pkg.version, publishable })
-  }
-
-  visit(target, [])
-  return order
+  return dependencyOrder(target, pathDependencies, (chain) => {
+    throw new Error(`path dependency cycle: ${chain.join(" -> ")}`)
+  }).map((name) => {
+    const { version, publish } = byName.get(name)!
+    return { name, version, publishable: publish === null || publish.includes("crates-io") }
+  })
 }
 
 // whether crates.io already has this exact version (a rerun, or a dependency published

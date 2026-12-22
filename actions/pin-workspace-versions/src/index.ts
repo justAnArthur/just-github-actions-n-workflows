@@ -18,7 +18,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { findManifests } from "@justanarthur/just-github-actions-n-workflows-lib/manifests"
+import { findWorkspacePackages } from "@justanarthur/just-github-actions-n-workflows-lib/manifests/workspace-packages"
 import { indexWorkspace, pinWorkspaceDeps } from "./pinWorkspaceDeps"
 import { getEnv, getRequiredEnv, log } from "@justanarthur/just-github-actions-n-workflows-lib/github"
 
@@ -28,8 +28,8 @@ const dir = getRequiredEnv("PKG_DIR")
 const root = getEnv("GITHUB_WORKSPACE", process.cwd())
 const pkgPath = join(dir, "package.json")
 
-const manifests = await findManifests(root)
-const index = indexWorkspace(manifests)
+const packages = await findWorkspacePackages(root)
+const index = indexWorkspace(packages.map((p) => p.pkg))
 log.info(`discovered ${index.versions.size} versioned workspace package(s)`)
 
 let pkg: any
